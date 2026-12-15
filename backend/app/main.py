@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from backend.app.api.upload import router as upload_router
 
 app = FastAPI(
     title="SheetForge AI",
@@ -22,6 +23,7 @@ app.add_middleware(
 )
 
 
+
 @app.get("/", tags=["General"])
 def root():
     return {
@@ -37,3 +39,5 @@ def health_check():
         "status": "healthy",
         "service": "SheetForge AI Backend",
     }
+
+app.include_router(upload_router)
