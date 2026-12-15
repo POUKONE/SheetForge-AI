@@ -1,1 +1,57 @@
+@import "tailwindcss";@import "@fontsource-variable/inter";
 @import "tailwindcss";
+
+@theme {
+  --color-primary: #007552;
+  --color-primary-dark: #00583d;
+  --color-primary-light: #e6f7f0;
+
+  --color-background: #fafbf9;
+  --color-surface: #ffffff;
+
+  --color-heading: #141a25;
+  --color-muted: #626975;
+  --color-border: #e2e8e5;
+
+  --font-sans: "Inter Variable", sans-serif;
+}
+
+:root {
+  font-family: "Inter Variable", sans-serif;
+  color: #141a25;
+  background-color: #fafbf9;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+button:focus-visible {
+  outline: 3px solid #34d399;
+  outline-offset: 4px;
+}
+
+::selection {
+  background-color: #a7f3d0;
+  color: #064e3b;
+}
