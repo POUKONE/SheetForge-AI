@@ -2,6 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api.upload import router as upload_router
 
+from backend.app.api.chat import router as chat_router
+
+
 app = FastAPI(
     title="SheetForge AI",
     description="AI-powered spreadsheet to business application builder",
@@ -41,3 +44,4 @@ def health_check():
     }
 
 app.include_router(upload_router)
+app.include_router(chat_router)
