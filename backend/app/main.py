@@ -1,0 +1,39 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(
+    title="SheetForge AI",
+    description="AI-powered spreadsheet to business application builder",
+    version="0.1.0",
+)
+
+# Origines autorisées pour le frontend local
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/", tags=["General"])
+def root():
+    return {
+        "application": "SheetForge AI",
+        "version": "0.1.0",
+        "status": "running",
+    }
+
+
+@app.get("/health", tags=["Monitoring"])
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "SheetForge AI Backend",
+    }
