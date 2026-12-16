@@ -1,15 +1,6 @@
 import re
-from io import BytesIO
-
-from openpyxl import load_workbook
 from openpyxl.formula.tokenizer import Tokenizer, TokenizerError
-
-from backend.app.services.excel_reader import (
-    validate_excel_file,
-    MAX_ROWS,
-    MAX_COLUMNS,
-    MAX_SHEETS,
-)
+from backend.app.services.excel_reader import read_excel_file
 
 
 CONDITIONAL_PATTERN = re.compile(
@@ -150,85 +141,36 @@ def analyze_formula(
     }
 
 
-def extract_workbook_formulas(
-    filename: str,
-    content: bytes,
-) -> dict:
-    """Extract and classify workbook formulas."""
+def read_with_formulas(filename: str, content: bytes, *, header_row=None):
+    """Count every formula but limit the detailed response on wide sheets."""
+    details = []
+    total = supported = 0
 
-    validate_excel_file(filename, content)
+    def collect(name, cell):
+        nonlocal total, supported
+        formula = cell.value
+        total += 1
+        if len(details) >= 10_000:
+            if isinstance(formula, str) and parse_conditional_formula(formula):
+                supported += 1
+            return
+        if isinstance(formula, str):
+            item = analyze_formula(formula, cell.coordinate, name)
+        else:
+            item = analyze_formula("", cell.coordinate, name)
+            item.update(category="unsupported", formula=getattr(formula, "text", None))
+        supported += int(item["interpretation_supported"])
+        details.append(item)
 
-    workbook = load_workbook(
-        BytesIO(content),
-        read_only=True,
-        data_only=False,
-        keep_links=False,
-    )
+    sheets = read_excel_file(filename, content, on_formula=collect, header_row=header_row)
+    return sheets, {
+        "total_formulas": total,
+        "supported_formulas": supported,
+        "unsupported_formulas": total - supported,
+        "formulas": details,
+        "details_truncated": len(details) < total,
+    }
 
-    formulas = []
-    total_rows = 0
 
-    try:
-        if len(workbook.worksheets) > MAX_SHEETS:
-            raise ValueError("Too many worksheets.")
-
-        for sheet in workbook.worksheets:
-
-            sheet.reset_dimensions()
-
-            for row_number, row in enumerate(
-                sheet.iter_rows(),
-                start=1,
-            ):
-                if len(row) > MAX_COLUMNS:
-                    raise ValueError("Too many columns.")
-
-                if row_number > 1:
-                    total_rows += 1
-
-                if total_rows > MAX_ROWS:
-                    raise ValueError("Workbook row limit exceeded.")
-
-                for cell in row:
-
-                    if cell.data_type != "f":
-                        continue
-
-                    if not isinstance(cell.value, str):
-                        formulas.append({
-                            "sheet_name": sheet.title,
-                            "cell": cell.coordinate,
-                            "source": f"{sheet.title}!{cell.coordinate}",
-                            "formula": getattr(cell.value, "text", None),
-                            "category": "unsupported",
-                            "references": [],
-                            "business_rule": None,
-                            "interpretation_supported": False,
-                            "requires_human_review": True,
-                        })
-                        continue
-
-                    analysis = analyze_formula(
-                        formula=cell.value,
-                        cell_address=cell.coordinate,
-                        sheet_name=sheet.title,
-                    )
-
-                    formulas.append(analysis)
-
-        supported_count = sum(
-            item["interpretation_supported"]
-            for item in formulas
-        )
-
-        return {
-            "total_formulas": len(formulas),
-            "supported_formulas": supported_count,
-            "unsupported_formulas": (
-                len(formulas) - supported_count
-            ),
-            "formulas": formulas,
-        }
-
-    finally:
-        workbook.close()
+def extract_workbook_formulas(filename: str, content: bytes) -> dict:
+    return read_with_formulas(filename, content)[1]

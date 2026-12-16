@@ -2,7 +2,7 @@ from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
 from fastapi import (
-    APIRouter,
+    APIRouter, Form,
     UploadFile,
     File,
     HTTPException,
@@ -35,6 +35,7 @@ router = APIRouter(
 )
 def analyze_excel(
     file: UploadFile = File(...),
+    header_row: int | None = Form(None, ge=0, description="Blank: first nonempty row. 0: no headers. Otherwise Excel row number, all sheets."),
 ):
     """
     Upload and analyze an Excel workbook.
@@ -68,7 +69,7 @@ def analyze_excel(
     try:
         return analyze_workbook(
             filename=filename,
-            content=content,
+            content=content, header_row=header_row,
         )
 
     except ValueError as error:

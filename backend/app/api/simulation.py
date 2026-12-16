@@ -52,8 +52,8 @@ def _locate(sheets: dict, source: str):
     name = matches[0]
     frame = sheets[name]
     row, col = coordinate_to_tuple(cell.replace("$", ""))
-    # Row 1 holds the headers and DataFrame indices start at zero.
-    if not (2 <= row <= len(frame) + 1 and 1 <= col <= len(frame.columns)):
+    lines = frame.attrs.get("excel_rows", range(2, len(frame) + 2))
+    if not (row in lines and 1 <= col <= len(frame.columns)):
         raise ValueError("Choose a formula cell inside the worksheet data.")
     return name, frame, row, col
 
@@ -94,7 +94,8 @@ def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) ->
 
     name, frame, row, target = _locate(sheets, rule_source)
     width = len(frame.columns)
-    formula = frame.iat[row - 2, target - 1]
+    lines = frame.attrs.get("excel_rows", range(2, len(frame) + 2))
+    formula = frame.iat[lines.index(row), target - 1]
     rule = _read_rule(formula, row, target, width)
     source = rule["source_index"]
     current = rule["current_threshold"]
@@ -107,7 +108,7 @@ def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) ->
     changes = []
     skipped = []
 
-    for line, values in enumerate(frame.itertuples(index=False, name=None), start=2):
+    for line, values in zip(lines, frame.itertuples(index=False, name=None), strict=True):
         try:
             candidate = _read_rule(values[target - 1], line, target, width)
             if candidate != rule:
@@ -184,6 +185,7 @@ def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) ->
 )
 def simulate_business_rule(
     file: UploadFile = File(...),
+    header_row: int | None = Form(None, ge=0, description="Blank: first nonempty row. 0: no headers. Otherwise Excel row number, all sheets."),
     rule_source: str = Form(..., min_length=3, max_length=150),
     proposed_threshold: float = Form(...),
 ):
@@ -196,7 +198,7 @@ def simulate_business_rule(
         raise HTTPException(413, "File size exceeds 5 MB.")
 
     try:
-        sheets = read_excel_file(file.filename or "", content)
+        sheets = read_excel_file(file.filename or "", content, header_row=header_row)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (BadZipFile, ParseError, InvalidFileException, KeyError, IndexError, EOFError) as exc:

@@ -1,110 +1,62 @@
+"""Model for intent, local code for numbers, formula text and review."""
 import re
+from decimal import Decimal
 
-from backend.app.agents.ollama_client import (
-    ask_ollama,
-    OLLAMA_MODEL,
-)
+from backend.app.agents.ollama_client import OLLAMA_MODEL, ask_ollama
+from backend.app.schemas.agent import AgentRequest, AgentResponse
 
-from backend.app.schemas.agent import (
-    AgentRequest,
-    AgentResponse,
-)
+NUMBER = re.compile(r"(?<![\w.,+\-])[+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?!\d|[.,]\d)")
 
 
-def process_business_request(
-    request: AgentRequest,
-) -> AgentResponse:
+def _matches(text, current, proposed):
+    if proposed is None or proposed == current:
+        return False
+    if re.search(r"\b(by|plus|moins|ou|or|entre|between)\b|%", text, re.I):
+        return False
+    if (re.search(r"\b(?:augmente|réduis|diminue|baisse|relève|abaisse|hausse)\b.*?\bde\s+[-+−]?\d", text, re.I)
+            and not re.search(r"\bà\s+[-+−]?\d", text, re.I)):
+        return False
+    numbers = [Decimal("".join(n.split()).replace(",", ".").replace("−", "-"))
+               for n in NUMBER.findall(text)]
+    target = Decimal(str(proposed))
+    return numbers in ([target], [Decimal(str(current)), target])
 
-    decision, usage = ask_ollama(
-        message=request.message,
-        current_threshold=request.current_threshold,
-    )
 
-    action = decision.action
-
-    proposed_threshold = decision.proposed_threshold
-
-    requires_review = False
-
+def process_business_request(request: AgentRequest, rule=None, language="auto") -> AgentResponse:
+    decision, usage = ask_ollama(message=request.message, current_threshold=request.current_threshold)
     current = request.current_threshold
+    action = decision.action
+    proposed = decision.proposed_threshold
+    fr = language == "fr" or (language == "auto" and bool(re.search(
+        r"[àâçéèêëîïôùû]|\b(le|la|les|un|une|seuil|passe|explique|fixe|augmente|baisse|mets|montre|quel|quelle|combien|donne|changez|simule)\b",
+        request.message, re.I)))
+    if action == "change_threshold" and not _matches(request.message, current, proposed):
+        action = "clarify"
+    if action != "change_threshold":
+        proposed = None
 
+    label = rule["source_column"] if rule else request.rule_source
     if action == "change_threshold":
-
-        numbers = re.findall(
-            r"(?<![\d.,+-])\d+(?![\d.,])",
-            request.message,
-        )
-
-        if (
-            proposed_threshold is None
-            or str(proposed_threshold) not in numbers
-        ):
-
-            action = "clarify"
-
-            proposed_threshold = None
-
-            message = (
-                "Please specify the new threshold "
-                "using a non-negative integer."
-            )
-
-        elif proposed_threshold == current:
-
-            action = "clarify"
-
-            proposed_threshold = None
-
-            message = (
-                f"The current threshold is already {current}. "
-                "Would you like to choose another value?"
-            )
-
-        else:
-
-            requires_review = True
-
-            message = (
-                f"I propose changing the reorder threshold "
-                f"from {current} to {proposed_threshold} units. "
-                "Please review this change before applying it."
-            )
-
+        message = (f"Je propose de faire passer le seuil de « {label} » de {current} à {proposed}. "
+                   "Vérifiez les effets avant validation." if fr else
+                   f"Proposed threshold for {label}: {current} → {proposed}. Review before applying.")
     elif action == "explain_rule":
-
-        proposed_threshold = None
-
-        message = (
-            f"Products with fewer than {current} units "
-            "are marked for reordering. "
-            f"A product with exactly {current} units "
-            "remains available."
-        )
-
+        if rule:
+            condition = f'{label} {rule["operator"]} {current}'
+            yes, no = rule["true_value"], rule["false_value"]
+            output = rule["target_column"]
+            message = (f"Si {condition}, « {output} » vaut « {yes} ». Sinon, « {no} »." if fr
+                       else f"If {condition}, {output} is {yes}. Otherwise, {no}.")
+        else:
+            message = (f"Seuil indiqué : {current}. Joignez le classeur via /api/agent/workbook pour vérifier la formule." if fr
+                       else f"Provided threshold: {current}. Upload the file to /api/agent/workbook to verify the formula.")
     elif action == "clarify":
-
-        proposed_threshold = None
-
-        message = (
-            "Could you specify the new inventory threshold?"
-        )
-
+        message = ("Précisez une seule nouvelle valeur absolue, différente du seuil actuel." if fr
+                   else "Specify one new absolute threshold different from the current value.")
     else:
-
-        proposed_threshold = None
-
-        message = (
-            "I can currently explain inventory rules "
-            "and propose threshold changes."
-        )
-
-    return AgentResponse(
-        model=OLLAMA_MODEL,
-        message=message,
-        action=action,
-        current_threshold=current,
-        proposed_threshold=proposed_threshold,
-        rule_source=request.rule_source,
-        requires_human_review=requires_review,
-        usage=usage,
-    )
+        message = ("Je peux expliquer une règle ou simuler un seuil." if fr
+                   else "I can explain a rule or preview a threshold change.")
+    return AgentResponse(model=OLLAMA_MODEL, message=message, action=action,
+                         current_threshold=current, proposed_threshold=proposed,
+                         rule_source=request.rule_source, requires_human_review=action == "change_threshold",
+                         usage=usage)

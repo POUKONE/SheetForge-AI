@@ -3,16 +3,12 @@ from backend.app.schemas.workbook import (
     WorkbookSummary,
 )
 
-from backend.app.services.excel_reader import (
-    read_excel_file,
-)
-
 from backend.app.services.data_profiler import (
     profile_workbook,
 )
 
 from backend.app.services.formula_extractor import (
-    extract_workbook_formulas,
+    read_with_formulas,
 )
 
 from backend.app.services.relationship_detector import (
@@ -23,20 +19,17 @@ from backend.app.services.relationship_detector import (
 def analyze_workbook(
     filename: str,
     content: bytes,
+    header_row: int | None = None,
 ) -> WorkbookAnalysisResponse:
     """Coordinate all workbook analysis services."""
 
-    # 1. Lecture du fichier Excel
-    sheets = read_excel_file(filename, content)
-
-    # 2. Analyse de la qualité des données
+    sheets, formula_analysis = read_with_formulas(filename, content, header_row=header_row)
     data_profile = profile_workbook(sheets)
-
-    # 3. Extraction des formules
-    formula_analysis = extract_workbook_formulas(
-        filename,
-        content,
-    )
+    data_profile["import_report"] = {
+        name: {"header_row": frame.attrs["header_row"],
+               "header_edits": frame.attrs["header_edits"]}
+        for name, frame in sheets.items()
+    }
 
     # 4. Détection des relations
     relationship_analysis = detect_relationships(sheets)

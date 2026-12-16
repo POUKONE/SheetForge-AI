@@ -10,7 +10,7 @@ class AgentRequest(BaseModel):
         max_length=2000,
     )
 
-    current_threshold: int = Field(
+    current_threshold: int | float = Field(allow_inf_nan=False,
         ge=0,
         le=1_000_000,
     )
@@ -23,7 +23,7 @@ class AgentRequest(BaseModel):
 
 class AgentDecision(BaseModel):
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal[
         "change_threshold",
@@ -32,11 +32,14 @@ class AgentDecision(BaseModel):
         "unsupported",
     ]
 
-    proposed_threshold: int | None = Field(
-        ge=0,
-        le=1_000_000,
-        strict=True,
+    proposed_threshold: int | float | None = Field(
+        allow_inf_nan=False,
     )
+
+
+class WorkbookRequest(AgentRequest):
+    """Only built server-side using the actual spreadsheet threshold."""
+    current_threshold: int | float = Field(allow_inf_nan=False)
 
 
 class TokenUsage(BaseModel):
@@ -52,8 +55,8 @@ class AgentResponse(BaseModel):
     model: str
     message: str
     action: str
-    current_threshold: int
-    proposed_threshold: int | None
+    current_threshold: int | float
+    proposed_threshold: int | float | None
     rule_source: str
     requires_human_review: bool
     usage: TokenUsage
