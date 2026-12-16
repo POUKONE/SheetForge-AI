@@ -1,9 +1,32 @@
 import { useState } from "react";
-import { Table2, CirclePlay } from "lucide-react";
+
+import {
+  Table2,
+  CirclePlay,
+  ArrowRight,
+  LoaderCircle,
+  AlertCircle,
+} from "lucide-react";
 
 import FileUpload from "../components/ui/FileUpload";
 
-function ImportPage() {
+
+
+
+type ImportPageProps = {
+  onAnalyze: (file: File, headerRow?: number) => Promise<void>;
+  loading: boolean;
+  error: string;
+  onReset: () => void;
+};
+
+function ImportPage({
+  onAnalyze,
+  loading,
+  error,
+  onReset,
+}: ImportPageProps) {
+  const [header, setHeader] = useState("");
   const [selectedFile, setSelectedFile] =
     useState<File | null>(null);
 
@@ -57,17 +80,75 @@ function ImportPage() {
             md:text-xl lg:text-2xl
           "
         >
-          Import your inventory, review the rules,
+          Import your spreadsheet, review its rules,
           and build an app your team can use.
         </p>
 
-        <FileUpload onFileSelect={setSelectedFile} />
+        <div inert={loading}>
+  <FileUpload
+    onFileSelect={(file) => {
+      setSelectedFile(file);
+      onReset();
+    }}
+  />
+</div>
 
-        {selectedFile && (
-          <p className="mt-4 font-medium text-primary">
-            Workbook selected successfully.
-          </p>
-        )}
+{selectedFile && (
+  <label className="mt-4 block text-sm text-muted">
+    Ligne des en-têtes · vide pour le mode automatique, 0 sans en-tête
+    <input type="text" inputMode="numeric" placeholder="Auto" disabled={loading}
+      className="ml-2 w-24 rounded-lg border border-border p-2"
+      value={header} onChange={e => {
+        if (/^\d{0,7}$/.test(e.target.value)) setHeader(e.target.value);
+      }} />
+  </label>
+)}
+{error && (
+  <div
+    role="alert"
+    className="
+      mt-5 flex items-center gap-3
+      rounded-xl border border-red-200
+      bg-red-50 p-4 text-red-700
+    "
+  >
+    <AlertCircle size={22} />
+    <span>{error}</span>
+  </div>
+)}
+
+{selectedFile && (
+  <button
+    type="button"
+    disabled={loading}
+    onClick={() => onAnalyze(selectedFile, header === "" ? undefined : Number(header))}
+    className="
+      mt-6 flex w-full items-center
+      justify-center gap-3 rounded-xl
+      bg-primary px-6 py-4
+      text-lg font-semibold text-white
+      transition-all duration-200
+      hover:bg-primary-dark
+      disabled:opacity-60
+    "
+  >
+    {loading ? (
+      <>
+        <LoaderCircle
+          size={24}
+          className="animate-spin"
+        />
+
+        Analyzing workbook...
+      </>
+    ) : (
+      <>
+        Analyze workbook
+        <ArrowRight size={22} />
+      </>
+    )}
+  </button>
+)}
 
         <button
           type="button"

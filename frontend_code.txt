@@ -1,0 +1,1992 @@
+﻿=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\components\layout\Navbar.tsx ===
+import { useRef } from "react";
+import { CircleHelp, Check, X } from "lucide-react";
+
+type NavbarProps = {
+  currentStep: 1 | 2 | 3;
+};
+
+const steps = [
+  { id: 1, label: "Import" },
+  { id: 2, label: "Review" },
+  { id: 3, label: "Preview" },
+];
+
+function Navbar({ currentStep }: NavbarProps) {
+  const helpDialog = useRef<HTMLDialogElement>(null);
+
+  return (
+    <header className="w-full border-b border-border bg-white">
+      <div
+        className="
+          mx-auto flex max-w-[1600px] flex-wrap
+          items-center justify-between gap-5
+          px-6 py-5 lg:px-12
+        "
+      >
+        {/* Logo SheetForge */}
+        <div className="flex items-center gap-3">
+          <div
+            className="sheetforge-logo"
+            aria-hidden="true"
+          >
+            <span />
+            <span />
+            <span />
+          </div>
+
+          <div className="flex items-start">
+            <span
+              className="
+                text-2xl font-extrabold
+                tracking-tight text-heading lg:text-3xl
+              "
+            >
+              SheetForge
+            </span>
+
+            <span className="ml-1 text-lg font-bold text-primary">
+              AI
+            </span>
+          </div>
+        </div>
+
+        {/* Indicateur de progression */}
+        <nav
+          aria-label="Project progress"
+          className="
+            order-3 flex w-full items-center
+            justify-center lg:order-2 lg:w-auto
+          "
+        >
+          {steps.map((step, index) => {
+            const isActive = currentStep === step.id;
+            const isCompleted = currentStep > step.id;
+
+            return (
+              <div
+                key={step.id}
+                className="flex items-center"
+                aria-current={isActive ? "step" : undefined}
+              >
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`
+                      flex h-7 w-7 items-center justify-center
+                      rounded-full border text-sm font-semibold
+                      transition-all duration-300
+                      md:h-9 md:w-9 md:text-base
+                      ${
+                        isActive
+                          ? "border-primary bg-primary text-white"
+                          : isCompleted
+                          ? "border-primary text-primary"
+                          : "border-gray-400 text-heading"
+                      }
+                    `}
+                  >
+                    {isCompleted ? (
+                      <Check size={18} />
+                    ) : (
+                      step.id
+                    )}
+                  </div>
+
+                  <span
+                    className={`
+                      text-xs md:text-base
+                      ${
+                        isActive
+                          ? "font-bold text-primary"
+                          : "font-medium text-heading"
+                      }
+                    `}
+                  >
+                    {step.label}
+                  </span>
+                </div>
+
+                {index < steps.length - 1 && (
+                  <div
+                    className={`
+                      mx-2 h-px w-4 md:mx-5 md:w-16
+                      ${
+                        isCompleted
+                          ? "bg-primary"
+                          : "bg-gray-300"
+                      }
+                    `}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Aide et profil */}
+        <div className="order-2 flex items-center gap-5 lg:order-3">
+          <button
+            type="button"
+            aria-label="Help"
+            onClick={() => helpDialog.current?.showModal()}
+            className="text-heading transition-colors hover:text-primary"
+          >
+            <CircleHelp size={30} strokeWidth={1.5} />
+          </button>
+
+          <div
+            className="
+              flex h-10 w-10 items-center justify-center
+              rounded-full bg-heading text-sm
+              font-semibold text-white
+            "
+          >
+            IP
+          </div>
+        </div>
+      </div>
+
+      {/* Fenêtre d'aide */}
+      <dialog
+        ref={helpDialog}
+        className="
+          m-auto w-[90%] max-w-md rounded-2xl
+          bg-white p-7 text-heading shadow-xl
+          backdrop:bg-black/40
+        "
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="text-xl font-bold">
+            How it works
+          </h2>
+
+          <button
+            aria-label="Close"
+            onClick={() => helpDialog.current?.close()}
+          >
+            <X size={22} />
+          </button>
+        </div>
+
+        <ol className="list-decimal space-y-3 pl-5 text-muted">
+          <li>Import your Excel workbook.</li>
+          <li>Review and customize your business rules.</li>
+          <li>Preview and export your application.</li>
+        </ol>
+      </dialog>
+    </header>
+  );
+}
+
+export default Navbar;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\components\ui\AIBuilder.tsx ===
+import { useEffect, useRef, useState } from "react";
+
+import {
+  Sparkles,
+  Send,
+  LoaderCircle,
+  AlertCircle,
+} from "lucide-react";
+
+import type { ChatMessage } from "../../types/agent";
+
+
+interface AIBuilderProps {
+  messages: ChatMessage[];
+  loading: boolean;
+  error: string;
+  onSend: (message: string) => Promise<void>;
+}
+
+
+function AIBuilder({
+  messages,
+  loading,
+  error,
+  onSend,
+}: AIBuilderProps) {
+
+  const [input, setInput] = useState("");
+
+  const conversationRef = useRef<HTMLDivElement>(null);
+
+
+  useEffect(() => {
+
+    const container = conversationRef.current;
+
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+
+  }, [messages, loading]);
+
+
+  const handleSend = () => {
+
+    if (!input.trim() || loading) {
+      return;
+    }
+
+    void onSend(input);
+
+    setInput("");
+  };
+
+
+  return (
+    <section
+      className="
+        flex h-[560px] flex-col overflow-hidden
+        rounded-2xl border border-border
+        bg-white shadow-sm
+      "
+    >
+      {/* Header */}
+
+      <div
+        className="
+          flex items-center justify-between
+          border-b border-border p-6
+        "
+      >
+        <div className="flex items-center gap-3">
+
+          <Sparkles
+            size={28}
+            className="text-primary"
+          />
+
+          <h2 className="text-2xl font-bold text-heading">
+            AI Builder
+          </h2>
+
+        </div>
+
+        <span
+          className="
+            rounded-full bg-primary-light
+            px-3 py-1 text-xs font-semibold
+            text-primary
+          "
+        >
+          Local AI
+        </span>
+      </div>
+
+
+      {/* Conversation */}
+
+      <div
+        ref={conversationRef}
+        role="log"
+        aria-live="polite"
+        className="
+          flex flex-1 flex-col gap-5
+          overflow-y-auto p-5
+        "
+      >
+        {messages.map((message, index) => (
+
+          <div
+            key={index}
+            className={`
+              flex items-start gap-3
+              ${
+                message.role === "user"
+                  ? "justify-end"
+                  : "justify-start"
+              }
+            `}
+          >
+            {message.role === "assistant" && (
+
+              <div
+                className="
+                  flex h-9 w-9 shrink-0
+                  items-center justify-center
+                  rounded-xl bg-primary-light
+                "
+              >
+                <Sparkles
+                  size={19}
+                  className="text-primary"
+                />
+              </div>
+
+            )}
+
+            <div
+              className={`
+                max-w-[85%] whitespace-pre-wrap
+                break-words rounded-2xl px-4 py-3
+                text-[15px] leading-relaxed
+                ${
+                  message.role === "user"
+                    ? "bg-primary-light text-heading"
+                    : "bg-gray-100 text-heading"
+                }
+              `}
+            >
+              {message.content}
+            </div>
+
+          </div>
+        ))}
+
+
+        {loading && (
+
+          <div
+            className="
+              flex items-center gap-3
+              text-sm text-muted
+            "
+          >
+            <LoaderCircle
+              size={20}
+              className="animate-spin text-primary"
+            />
+
+            Analyzing your request...
+          </div>
+
+        )}
+
+
+        {error && (
+
+          <div
+            role="alert"
+            className="
+              flex items-center gap-2
+              rounded-xl bg-red-50 p-3
+              text-sm text-red-700
+            "
+          >
+            <AlertCircle size={20} />
+            {error}
+          </div>
+
+        )}
+
+      </div>
+
+
+      {/* Message input */}
+
+      <div className="border-t border-border p-4">
+
+        <div
+          className="
+            flex items-center gap-3 rounded-xl
+            border border-gray-300 p-2
+            focus-within:border-primary
+            focus-within:ring-2
+            focus-within:ring-emerald-100
+          "
+        >
+          <input
+            type="text"
+            value={input}
+            maxLength={2000}
+            disabled={loading}
+            aria-label="Message to AI Builder"
+            placeholder="Ask for a change..."
+            onChange={(event) =>
+              setInput(event.target.value)
+            }
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing
+              ) {
+                handleSend();
+              }
+            }}
+            className="
+              min-w-0 flex-1 bg-transparent
+              px-3 py-2 text-sm outline-none
+            "
+          />
+
+          <button
+            type="button"
+            aria-label="Send message"
+            disabled={!input.trim() || loading}
+            onClick={handleSend}
+            className="
+              flex h-11 w-11 shrink-0
+              items-center justify-center
+              rounded-xl bg-primary text-white
+              transition-colors hover:bg-primary-dark
+            "
+          >
+            <Send size={20} />
+          </button>
+
+        </div>
+
+      </div>
+
+    </section>
+  );
+}
+
+export default AIBuilder;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\components\ui\FileUpload.tsx ===
+import { useRef, useState } from "react";
+import type { DragEvent, ChangeEvent } from "react";
+import {
+  Upload,
+  FileSpreadsheet,
+  X,
+  AlertCircle,
+} from "lucide-react";
+
+type FileUploadProps = {
+  onFileSelect: (file: File | null) => void;
+};
+
+function FileUpload({ onFileSelect }: FileUploadProps) {
+  const [isDragging, setIsDragging] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const MAX_FILE_SIZE = 5_000_000;
+
+  const validateFile = (selectedFile: File) => {
+    setError("");
+
+    if (!selectedFile.name.toLowerCase().endsWith(".xlsx")) {
+      setError("Only Excel files (.xlsx) are supported.");
+      return;
+    }
+
+    if (selectedFile.size > MAX_FILE_SIZE) {
+      setError("File size must not exceed 5 MB.");
+      return;
+    }
+
+    if (selectedFile.size === 0) {
+      setError("This file is empty.");
+      return;
+    }
+
+    setFile(selectedFile);
+    onFileSelect(selectedFile);
+  };
+
+  const handleFileChange = (
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const selectedFile = event.target.files?.[0];
+
+    if (selectedFile) {
+      validateFile(selectedFile);
+    }
+
+    event.target.value = "";
+  };
+
+  const handleDragOver = (
+    event: DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (
+    event: DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+
+    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (
+    event: DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(false);
+
+    const files = event.dataTransfer.files;
+
+    if (files.length !== 1) {
+      setError("Please upload one file at a time.");
+      return;
+    }
+
+    validateFile(files[0]);
+  };
+
+  const removeFile = () => {
+    setFile(null);
+    setError("");
+    onFileSelect(null);
+  };
+
+  return (
+    <div className="w-full">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".xlsx"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      <div
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`
+          flex min-h-[260px] w-full flex-col
+          items-center justify-center
+          rounded-2xl border-2 border-dashed
+          p-8 text-center transition-all duration-300
+          ${
+            isDragging
+              ? "border-primary bg-primary-light"
+              : "border-primary bg-white"
+          }
+        `}
+      >
+        {!file ? (
+          <>
+            <Upload
+              size={46}
+              strokeWidth={2}
+              className="mb-4 text-primary"
+            />
+
+            <h2 className="text-xl font-bold text-heading md:text-2xl">
+              Drop your Excel file here
+            </h2>
+
+            <p className="mt-2 text-base text-muted">
+              .xlsx · Up to 5 MB
+            </p>
+
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="
+                mt-6 rounded-xl bg-primary
+                px-12 py-3.5 text-lg font-semibold
+                text-white transition-all duration-200
+                hover:bg-primary-dark
+                active:scale-95
+              "
+            >
+              Choose file
+            </button>
+          </>
+        ) : (
+          <>
+            <FileSpreadsheet
+              size={48}
+              className="mb-4 text-primary"
+            />
+
+            <h3 className="max-w-full break-all text-lg font-semibold">
+              {file.name}
+            </h3>
+
+            <p className="mt-2 text-muted">
+              {(file.size / 1_000_000).toFixed(2)} MB
+            </p>
+
+            <button
+              type="button"
+              onClick={removeFile}
+              className="
+                mt-5 flex items-center gap-2
+                text-sm font-medium text-red-600
+                hover:text-red-800
+              "
+            >
+              <X size={18} />
+              Remove file
+            </button>
+          </>
+        )}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="
+            mt-4 flex items-center gap-3
+            rounded-xl bg-red-50 p-4
+            text-sm text-red-700
+          "
+        >
+          <AlertCircle size={20} />
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default FileUpload;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\components\ui\RulePreview.tsx ===
+import {
+  ArrowRight,
+  Clock3,
+  FileSpreadsheet,
+} from "lucide-react";
+
+import type {
+  AgentResponse,
+} from "../../types/agent";
+
+
+interface RulePreviewProps {
+  currentThreshold: number;
+  ruleSource: string;
+  proposal: AgentResponse | null;
+  onReject: () => void;
+  loading: boolean;
+}
+
+
+function RulePreview({
+  currentThreshold,
+  ruleSource,
+  proposal,
+  onReject,
+  loading,
+}: RulePreviewProps) {
+
+  return (
+    <section
+      className="
+        flex min-h-[400px] flex-col
+        rounded-2xl border border-border
+        bg-white p-6 shadow-sm
+      "
+    >
+      <div
+        className="
+          mb-6 flex flex-wrap items-center
+          justify-between gap-3
+          border-b border-border pb-5
+        "
+      >
+        <h2 className="text-2xl font-bold">
+          Rule preview
+        </h2>
+
+        {proposal && (
+          <span
+            className="
+              flex items-center gap-2
+              rounded-full bg-amber-50
+              px-3 py-2 text-sm font-medium
+              text-amber-700
+            "
+          >
+            <Clock3 size={17} />
+            Pending approval
+          </span>
+        )}
+      </div>
+
+
+      <div className="mb-6 flex items-center gap-2">
+
+        <FileSpreadsheet
+          size={21}
+          className="text-primary"
+        />
+
+        <span className="text-sm text-muted">
+          Source: {ruleSource}
+        </span>
+
+      </div>
+
+
+      <div
+        className="
+          grid grid-cols-1 items-center
+          gap-4 md:grid-cols-[1fr_auto_1fr]
+        "
+      >
+        <div className="rounded-xl bg-gray-100 p-5">
+
+          <p className="mb-3 text-sm text-muted">
+            Current rule
+          </p>
+
+          <code className="text-xl font-semibold">
+            Stock &lt; {currentThreshold}
+          </code>
+
+        </div>
+
+
+        <ArrowRight
+          size={28}
+          className="text-muted"
+        />
+
+
+        <div
+          className="
+            rounded-xl bg-primary-light p-5
+          "
+        >
+          <p className="mb-3 text-sm text-primary">
+            Proposed rule
+          </p>
+
+          <code
+            className="
+              text-xl font-semibold text-primary
+            "
+          >
+            {proposal ? (
+              <>
+                Stock &lt; {proposal.proposed_threshold}
+              </>
+            ) : (
+              "No change"
+            )}
+          </code>
+
+        </div>
+      </div>
+
+
+      <div className="mt-8 flex-1">
+
+        <h3 className="mb-3 text-lg font-semibold">
+          Business impact
+        </h3>
+
+        <p className="leading-relaxed text-muted">
+          {proposal
+            ? "A new threshold has been proposed. Product-level impact calculation is pending."
+            : "Ask the AI Builder to modify your inventory threshold."}
+        </p>
+
+      </div>
+
+
+      <div
+        className="
+          mt-8 flex flex-wrap justify-end
+          gap-3 border-t border-border pt-5
+        "
+      >
+        <button
+          type="button"
+          disabled={!proposal || loading}
+          onClick={onReject}
+          className="
+            rounded-xl border border-gray-300
+            px-5 py-3 font-semibold
+            transition-colors hover:bg-gray-50
+          "
+        >
+          Reject change
+        </button>
+
+        <button
+          type="button"
+          disabled
+          title="Impact validation is required first"
+          className="
+            flex items-center gap-2 rounded-xl
+            bg-primary px-5 py-3
+            font-semibold text-white
+          "
+        >
+          Approve & Build
+          <ArrowRight size={19} />
+        </button>
+
+      </div>
+
+    </section>
+  );
+}
+
+export default RulePreview;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\hooks\useBusinessAgent.ts ===
+import { useState } from "react";
+
+import { sendAgentMessage } from "../services/agentApi";
+
+import type {
+  AgentResponse,
+  ChatMessage,
+} from "../types/agent";
+
+
+export function useBusinessAgent(
+  currentThreshold: number,
+  ruleSource: string
+) {
+
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      role: "assistant",
+      content:
+        "I found a reorder rule in " +
+        ruleSource +
+        ". Products below " +
+        currentThreshold +
+        " units are marked for reordering.",
+    },
+  ]);
+
+  const [loading, setLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const [proposal, setProposal] =
+    useState<AgentResponse | null>(null);
+
+  const [totalTokens, setTotalTokens] = useState(0);
+
+  const [apiCalls, setApiCalls] = useState(0);
+
+
+  const sendMessage = async (message: string) => {
+
+    const trimmedMessage = message.trim();
+
+    if (!trimmedMessage || loading) {
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+
+    setMessages((previous) => [
+      ...previous,
+      {
+        role: "user",
+        content: trimmedMessage,
+      },
+    ]);
+
+    try {
+
+      const response = await sendAgentMessage({
+        message: trimmedMessage,
+        current_threshold: currentThreshold,
+        rule_source: ruleSource,
+      });
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: "assistant",
+          content: response.message,
+        },
+      ]);
+
+      setTotalTokens(
+        (previous) =>
+          previous + (response.usage.total_tokens ?? 0)
+      );
+
+      setApiCalls(
+        (previous) =>
+          previous + response.usage.api_calls
+      );
+
+      if (
+        response.action === "change_threshold" &&
+        response.requires_human_review &&
+        response.proposed_threshold !== null
+      ) {
+        setProposal(response);
+      } else {
+        setProposal(null);
+      }
+
+    } catch (err) {
+
+      setProposal(null);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to process your request."
+      );
+
+    } finally {
+
+      setLoading(false);
+
+    }
+  };
+
+
+  const rejectProposal = () => {
+
+    setProposal(null);
+
+    setMessages((previous) => [
+      ...previous,
+      {
+        role: "assistant",
+        content:
+          "Change rejected. The original rule is preserved.",
+      },
+    ]);
+  };
+
+
+  return {
+    messages,
+    loading,
+    error,
+    proposal,
+    totalTokens,
+    apiCalls,
+    sendMessage,
+    rejectProposal,
+  };
+}
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\hooks\useWorkbookAnalysis.ts ===
+import { useState } from "react";
+
+import { analyzeWorkbook } from "../services/api";
+
+import type {
+  WorkbookAnalysis,
+} from "../types/workbook";
+
+
+export function useWorkbookAnalysis() {
+
+  const [analysis, setAnalysis] =
+    useState<WorkbookAnalysis | null>(null);
+
+  const [loading, setLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+
+  const analyze = async (file: File) => {
+
+    setLoading(true);
+    setError("");
+
+    try {
+
+      const result = await analyzeWorkbook(file);
+
+      setAnalysis(result);
+
+    } catch (err) {
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Analysis failed."
+      );
+
+    } finally {
+
+      setLoading(false);
+
+    }
+  };
+
+
+  const reset = () => {
+    setAnalysis(null);
+    setError("");
+  };
+
+
+  return {
+    analysis,
+    loading,
+    error,
+    analyze,
+    reset,
+  };
+}
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\pages\ImportPage.tsx ===
+import { useState } from "react";
+
+import {
+  Table2,
+  CirclePlay,
+  ArrowRight,
+  LoaderCircle,
+  AlertCircle,
+} from "lucide-react";
+
+import FileUpload from "../components/ui/FileUpload";
+
+
+
+
+type ImportPageProps = {
+  onAnalyze: (file: File) => Promise<void>;
+  loading: boolean;
+  error: string;
+  onReset: () => void;
+};
+
+function ImportPage({
+  onAnalyze,
+  loading,
+  error,
+  onReset,
+}: ImportPageProps) {
+  const [selectedFile, setSelectedFile] =
+    useState<File | null>(null);
+
+  return (
+    <main
+      className="
+        mx-auto grid min-h-[calc(100vh-85px)]
+        max-w-[1600px] grid-cols-1
+        items-center gap-12
+        px-6 py-12
+        lg:grid-cols-2 lg:px-16
+      "
+    >
+      {/* Partie gauche */}
+      <section className="w-full max-w-[650px]">
+        <div
+          className="
+            mb-7 flex items-center gap-4
+            text-primary
+          "
+        >
+          <Table2 size={36} strokeWidth={1.8} />
+
+          <span
+            className="
+              text-sm font-bold uppercase
+              tracking-[0.2em] md:text-lg
+            "
+          >
+            New project
+          </span>
+        </div>
+
+        <h1
+          className="
+            text-4xl font-extrabold
+            leading-[1.1] tracking-[-0.045em]
+            text-heading
+            md:text-5xl xl:text-6xl
+          "
+        >
+          Turn your spreadsheet
+          <br />
+          into a working app.
+        </h1>
+
+        <p
+          className="
+            mb-10 mt-6 text-lg
+            leading-relaxed text-muted
+            md:text-xl lg:text-2xl
+          "
+        >
+          Import your inventory, review the rules,
+          and build an app your team can use.
+        </p>
+
+        <div inert={loading}>
+  <FileUpload
+    onFileSelect={(file) => {
+      setSelectedFile(file);
+      onReset();
+    }}
+  />
+</div>
+
+{error && (
+  <div
+    role="alert"
+    className="
+      mt-5 flex items-center gap-3
+      rounded-xl border border-red-200
+      bg-red-50 p-4 text-red-700
+    "
+  >
+    <AlertCircle size={22} />
+    <span>{error}</span>
+  </div>
+)}
+
+{selectedFile && (
+  <button
+    type="button"
+    disabled={loading}
+    onClick={() => onAnalyze(selectedFile)}
+    className="
+      mt-6 flex w-full items-center
+      justify-center gap-3 rounded-xl
+      bg-primary px-6 py-4
+      text-lg font-semibold text-white
+      transition-all duration-200
+      hover:bg-primary-dark
+      disabled:opacity-60
+    "
+  >
+    {loading ? (
+      <>
+        <LoaderCircle
+          size={24}
+          className="animate-spin"
+        />
+
+        Analyzing workbook...
+      </>
+    ) : (
+      <>
+        Analyze workbook
+        <ArrowRight size={22} />
+      </>
+    )}
+  </button>
+)}
+
+        <button
+          type="button"
+          disabled
+          title="Demo workbook coming soon"
+          className="
+            mt-7 flex items-center gap-3
+            text-base font-medium text-heading
+            md:text-lg
+          "
+        >
+          <CirclePlay
+            size={28}
+            className="text-primary"
+          />
+
+          <span className="underline underline-offset-4">
+            Try the demo workbook
+          </span>
+        </button>
+      </section>
+
+      {/* Emplacement de l'illustration 3D */}
+      {/* Illustration 3D */}
+      <section
+        className="
+            relative flex w-full
+            items-center justify-center
+    "
+>
+      <div
+    className="hero-illustration"
+    role="img"
+    aria-label="Spreadsheet transforming into a business application"
+  />
+    </section>
+        </main>
+  );
+}
+
+export default ImportPage;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\pages\PreviewPage.tsx ===
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\pages\ReviewPage.tsx ===
+import {
+  ArrowLeft,
+  FileSpreadsheet,
+  Database,
+  Table2,
+  Calculator,
+  AlertTriangle,
+  Network,
+} from "lucide-react";
+
+import AIBuilder from "../components/ui/AIBuilder";
+
+import RulePreview from "../components/ui/RulePreview";
+
+import {
+  useBusinessAgent,
+} from "../hooks/useBusinessAgent";
+
+import type {
+  WorkbookAnalysis,
+} from "../types/workbook";
+
+
+type ReviewPageProps = {
+  analysis: WorkbookAnalysis;
+  onBack: () => void;
+};
+
+function InventoryAgent({
+  threshold,
+  source,
+}: {
+  threshold: number;
+  source: string;
+}) {
+
+  const agent = useBusinessAgent(
+    threshold,
+    source
+  );
+
+  return (
+    <div className="mt-8">
+
+      <div
+        className="
+          grid grid-cols-1 gap-6
+          lg:grid-cols-[0.8fr_1.2fr]
+        "
+      >
+        <AIBuilder
+          messages={agent.messages}
+          loading={agent.loading}
+          error={agent.error}
+          onSend={agent.sendMessage}
+        />
+
+        <RulePreview
+          currentThreshold={threshold}
+          ruleSource={source}
+          proposal={agent.proposal}
+          onReject={agent.rejectProposal}
+          loading={agent.loading}
+        />
+      </div>
+
+      <div
+        className="
+          mt-4 flex flex-wrap gap-6
+          text-xs text-muted
+        "
+      >
+        <span>Model: Qwen2.5 3B</span>
+
+        <span>
+          API calls: {agent.apiCalls}
+        </span>
+
+        <span>
+          Reported tokens: {agent.totalTokens}
+        </span>
+      </div>
+
+    </div>
+  );
+}
+
+
+function ReviewPage({
+  analysis,
+  onBack,
+}: ReviewPageProps) {
+
+  const inventoryRule =
+  analysis.formula_analysis.formulas.find((formula) => {
+
+    const rule = formula.business_rule;
+
+    if (
+      !rule ||
+      rule.operator !== "<" ||
+      !Number.isInteger(rule.threshold) ||
+      rule.threshold < 0 ||
+      rule.threshold > 1000000
+    ) {
+      return false;
+    }
+
+    const sheet = analysis.data_profile.sheets.find(
+      (item) => item.sheet_name === formula.sheet_name
+    );
+
+    if (!sheet) {
+      return false;
+    }
+
+    const reference = rule.reference
+      .replaceAll("$", "")
+      .toUpperCase();
+
+    const letters = reference.match(/^[A-Z]+/)?.[0];
+
+    if (!letters) {
+      return false;
+    }
+
+    let columnIndex = 0;
+
+    for (const letter of letters) {
+      columnIndex =
+        columnIndex * 26 + letter.charCodeAt(0) - 64;
+    }
+
+    const columnName =
+      sheet.columns[columnIndex - 1]?.column_name;
+
+    return (
+      columnName !== undefined &&
+      /^(stock|quantity|quantité|qty)$/i.test(
+        columnName.trim()
+      )
+    );
+  });
+
+  const { summary } = analysis;
+
+  const metrics = [
+    {
+      label: "Worksheets",
+      value: summary.total_sheets,
+      icon: FileSpreadsheet,
+    },
+    {
+      label: "Total rows",
+      value: summary.total_rows,
+      icon: Database,
+    },
+    {
+      label: "Columns",
+      value: summary.total_columns,
+      icon: Table2,
+    },
+    {
+      label: "Formulas",
+      value: summary.total_formulas,
+      icon: Calculator,
+    },
+    {
+      label: "Relationships",
+      value: summary.total_relationships,
+      icon: Network,
+    },
+    {
+      label: "Missing cells",
+      value: summary.total_missing_cells,
+      icon: AlertTriangle,
+    },
+  ];
+
+
+  return (
+    <main className="mx-auto max-w-[1500px] px-6 py-10 lg:px-14">
+
+      <button
+        onClick={onBack}
+        className="
+          mb-8 flex items-center gap-2
+          font-medium text-muted hover:text-primary
+        "
+      >
+        <ArrowLeft size={20} />
+        Back to import
+      </button>
+
+      <div className="mb-10">
+        <h1
+          className="
+            text-4xl font-extrabold
+            tracking-tight text-heading
+          "
+        >
+          Workbook analysis
+        </h1>
+
+        <div className="mt-4 flex items-center gap-3">
+          <FileSpreadsheet
+            size={24}
+            className="text-primary"
+          />
+
+          <span className="break-all text-lg text-muted">
+            {analysis.filename}
+          </span>
+        </div>
+      </div>
+
+      {/* Indicateurs */}
+
+      <section
+        className="
+          grid grid-cols-2 gap-4
+          md:grid-cols-3 xl:grid-cols-6
+        "
+      >
+        {metrics.map((metric) => {
+
+          const Icon = metric.icon;
+
+          return (
+            <article
+              key={metric.label}
+              className="
+                rounded-2xl border border-border
+                bg-white p-5 shadow-sm
+              "
+            >
+              <Icon
+                size={25}
+                className="mb-4 text-primary"
+              />
+
+              <p className="text-sm text-muted">
+                {metric.label}
+              </p>
+
+              <h2 className="mt-2 text-3xl font-bold">
+                {metric.value.toLocaleString()}
+              </h2>
+            </article>
+          );
+        })}
+      </section>
+
+      {/* AI Business Agent */}
+
+{inventoryRule?.business_rule ? (
+
+  <InventoryAgent
+    key={inventoryRule.source}
+    threshold={inventoryRule.business_rule.threshold}
+    source={inventoryRule.source}
+  />
+
+) : (
+
+  <div
+    className="
+      mt-8 rounded-xl border
+      border-amber-200 bg-amber-50
+      p-5 text-amber-800
+    "
+  >
+    No compatible inventory rule detected.
+    You can still explore your workbook analysis.
+  </div>
+
+)}
+
+      {/* Analyse des feuilles */}
+
+      <section
+        className="
+          mt-8 rounded-2xl border
+          border-border bg-white p-6
+        "
+      >
+        <h2 className="mb-6 text-2xl font-bold">
+          Detected worksheets
+        </h2>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+
+            <thead>
+              <tr className="bg-gray-50 text-sm text-muted">
+                <th className="p-4">Worksheet</th>
+                <th className="p-4">Rows</th>
+                <th className="p-4">Columns</th>
+                <th className="p-4">Missing</th>
+                <th className="p-4">Duplicates</th>
+                <th className="p-4">Completeness</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {analysis.data_profile.sheets.map((sheet) => (
+                <tr
+                  key={sheet.sheet_name}
+                  className="
+                    border-b border-border
+                    transition-colors hover:bg-gray-50
+                  "
+                >
+                  <td className="p-4 font-semibold">
+                    {sheet.sheet_name}
+                  </td>
+
+                  <td className="p-4">
+                    {sheet.total_rows}
+                  </td>
+
+                  <td className="p-4">
+                    {sheet.total_columns}
+                  </td>
+
+                  <td className="p-4">
+                    {sheet.missing_cells}
+                  </td>
+
+                  <td className="p-4">
+                    {sheet.duplicate_rows}
+                  </td>
+
+                  <td className="p-4">
+                    <span
+                      className="
+                        rounded-full bg-primary-light
+                        px-3 py-1 font-semibold text-primary
+                      "
+                    >
+                      {sheet.completeness_percentage}%
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+
+          </table>
+        </div>
+      </section>
+
+      {/* Formules détectées */}
+
+      <section
+        className="
+          mt-8 rounded-2xl border
+          border-border bg-white p-6
+        "
+      >
+        <h2 className="mb-5 text-2xl font-bold">
+          Detected formulas
+        </h2>
+
+        {summary.total_formulas === 0 && (
+          <p className="text-muted">
+            No formulas detected.
+          </p>
+        )}
+
+        {analysis.formula_analysis.formulas
+          .slice(0, 10)
+          .map((formula) => (
+            <div
+              key={formula.source}
+              className="
+                mb-3 rounded-xl
+                border border-border p-4
+              "
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="font-semibold">
+                  {formula.source}
+                </span>
+
+                <span className="text-sm text-primary">
+                  {formula.category}
+                </span>
+              </div>
+
+              <code
+                className="
+                  mt-3 block overflow-x-auto
+                  rounded-lg bg-gray-50 p-3
+                "
+              >
+                {formula.formula ?? "Unsupported formula"}
+              </code>
+            </div>
+          ))}
+
+        {summary.total_formulas > 10 && (
+          <p className="text-sm text-muted">
+            Showing 10 of {summary.total_formulas} formulas.
+          </p>
+        )}
+      </section>
+
+      {/* Relations détectées */}
+
+      <section
+        className="
+          mt-8 rounded-2xl border
+          border-border bg-white p-6
+        "
+      >
+        <h2 className="mb-5 text-2xl font-bold">
+          Suggested relationships
+        </h2>
+
+        {summary.total_relationships === 0 && (
+          <p className="text-muted">
+            No relationships detected.
+          </p>
+        )}
+
+        {analysis.relationship_analysis.relationships.map(
+          (relation, index) => (
+            <div
+              key={index}
+              className="
+                mb-4 rounded-xl border
+                border-border p-5
+              "
+            >
+              <div className="flex flex-wrap items-center gap-4">
+
+                <span className="font-semibold">
+                  {relation.source_table}.
+                  {relation.source_column}
+                </span>
+
+                <span className="text-primary">
+                  →
+                </span>
+
+                <span className="font-semibold">
+                  {relation.target_table}.
+                  {relation.target_column}
+                </span>
+
+              </div>
+
+              <p className="mt-3 text-sm text-muted">
+                Match: {relation.match_percentage}%
+              </p>
+
+              <p className="mt-2 text-sm text-muted">
+                Orphan records: {relation.orphan_count}
+              </p>
+
+              <span
+                className="
+                  mt-3 inline-block rounded-full
+                  bg-amber-50 px-3 py-1
+                  text-sm font-medium text-amber-700
+                "
+              >
+                Pending human review
+              </span>
+            </div>
+          )
+        )}
+      </section>
+
+    </main>
+  );
+}
+
+export default ReviewPage;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\services\agentApi.ts ===
+import axios from "axios";
+
+import api from "./api";
+
+import type {
+  AgentRequest,
+  AgentResponse,
+} from "../types/agent";
+
+
+export async function sendAgentMessage(
+  request: AgentRequest
+): Promise<AgentResponse> {
+
+  try {
+
+    const response = await api.post<AgentResponse>(
+      "/api/agent/chat",
+      request,
+      {
+        timeout: 125000,
+      }
+    );
+
+    return response.data;
+
+  } catch (error) {
+
+    if (axios.isAxiosError(error)) {
+
+      const detail = error.response?.data?.detail;
+
+      if (typeof detail === "string") {
+        throw new Error(detail);
+      }
+
+      if (error.code === "ECONNABORTED") {
+        throw new Error(
+          "The AI agent is taking too long to respond."
+        );
+      }
+
+      if (!error.response) {
+        throw new Error(
+          "Unable to connect to the AI server."
+        );
+      }
+    }
+
+    throw new Error(
+      "An unexpected error occurred."
+    );
+  }
+}
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\services\api.ts ===
+import axios from "axios";
+
+import type {
+  WorkbookAnalysis,
+} from "../types/workbook";
+
+
+const api = axios.create({
+  baseURL:
+    import.meta.env.VITE_API_URL ||
+    "http://127.0.0.1:8000",
+
+  timeout: 60000,
+});
+
+
+export async function analyzeWorkbook(
+  file: File
+): Promise<WorkbookAnalysis> {
+
+  const formData = new FormData();
+
+  formData.append("file", file);
+
+  try {
+    const response = await api.post<WorkbookAnalysis>(
+      "/api/workbooks/analyze",
+      formData
+    );
+
+    return response.data;
+
+  } catch (error) {
+
+    if (axios.isAxiosError(error)) {
+
+      const detail = error.response?.data?.detail;
+
+      if (typeof detail === "string") {
+        throw new Error(detail);
+      }
+
+      if (error.code === "ECONNABORTED") {
+        throw new Error(
+          "Analysis timed out. Please try again."
+        );
+      }
+
+      if (!error.response) {
+        throw new Error(
+          "Unable to connect to the analysis server."
+        );
+      }
+    }
+
+    throw new Error(
+      "An unexpected error occurred during analysis."
+    );
+  }
+}
+
+export default api;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\types\agent.ts ===
+export interface AgentRequest {
+  message: string;
+  current_threshold: number;
+  rule_source: string;
+}
+
+export interface TokenUsage {
+  input_tokens: number | null;
+  output_tokens: number | null;
+  total_tokens: number | null;
+  api_calls: number;
+}
+
+export interface AgentResponse {
+  model: string;
+  message: string;
+  action:
+    | "change_threshold"
+    | "explain_rule"
+    | "clarify"
+    | "unsupported";
+
+  current_threshold: number;
+  proposed_threshold: number | null;
+  rule_source: string;
+  requires_human_review: boolean;
+  usage: TokenUsage;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\types\workbook.ts ===
+export interface WorkbookSummary {
+  total_sheets: number;
+  total_rows: number;
+  total_columns: number;
+  total_missing_cells: number;
+  total_duplicate_rows: number;
+  total_formulas: number;
+  supported_formulas: number;
+  total_relationships: number;
+}
+
+export interface ColumnProfile {
+  column_name: string;
+  data_type: string;
+  total_values: number;
+  missing_values: number;
+  unique_values: number;
+  duplicate_values: number;
+  completeness_percentage: number;
+  formula_count: number;
+  is_primary_key_candidate: boolean;
+}
+
+export interface SheetProfile {
+  sheet_name: string;
+  total_rows: number;
+  total_columns: number;
+  missing_cells: number;
+  duplicate_rows: number;
+  completeness_percentage: number;
+  primary_key_candidates: string[];
+  columns: ColumnProfile[];
+}
+
+export interface BusinessRule {
+  rule_type: string;
+  reference: string;
+  operator: string;
+  threshold: number;
+  true_value: string;
+  false_value: string;
+}
+
+export interface Formula {
+  sheet_name: string;
+  cell: string;
+  source: string;
+  formula: string | null;
+  category: string;
+  references: string[];
+  business_rule: BusinessRule | null;
+  interpretation_supported: boolean;
+  requires_human_review: boolean;
+}
+
+export interface Relationship {
+  source_table: string;
+  source_column: string;
+  target_table: string;
+  target_column: string;
+  observed_cardinality: string;
+  match_percentage: number;
+  orphan_count: number;
+  orphan_values: (string | number)[];
+  missing_values: number;
+  requires_human_review: boolean;
+  status: string;
+}
+
+export interface WorkbookAnalysis {
+  filename: string;
+  file_size_bytes: number;
+  status: string;
+
+  summary: WorkbookSummary;
+
+  data_profile: {
+    sheets: SheetProfile[];
+  };
+
+  formula_analysis: {
+    total_formulas: number;
+    supported_formulas: number;
+    unsupported_formulas: number;
+    formulas: Formula[];
+  };
+
+  relationship_analysis: {
+    total_relationships: number;
+    relationships: Relationship[];
+  };
+
+  requires_human_review: boolean;
+}
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\App.tsx ===
+import Navbar from "./components/layout/Navbar";
+
+import ImportPage from "./pages/ImportPage";
+import ReviewPage from "./pages/ReviewPage";
+
+import {
+  useWorkbookAnalysis,
+} from "./hooks/useWorkbookAnalysis";
+
+import "./App.css";
+
+
+function App() {
+
+  const {
+    analysis,
+    loading,
+    error,
+    analyze,
+    reset,
+  } = useWorkbookAnalysis();
+
+
+  return (
+    <div className="min-h-screen bg-background">
+
+      <Navbar currentStep={analysis ? 2 : 1} />
+
+      {analysis ? (
+        <ReviewPage
+          analysis={analysis}
+          onBack={reset}
+        />
+      ) : (
+        <ImportPage
+          onAnalyze={analyze}
+          loading={loading}
+          error={error}
+          onReset={reset}
+        />
+      )}
+
+    </div>
+  );
+}
+
+export default App;
+=== C:\Users\ibrah\Documents\SheetForge-AI\frontend\src\main.tsx ===
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.tsx'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

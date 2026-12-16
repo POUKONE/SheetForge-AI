@@ -1,3 +1,4 @@
+from .catalog import catalog
 from backend.app.schemas.workbook import (
     WorkbookAnalysisResponse,
     WorkbookSummary,
@@ -25,6 +26,11 @@ def analyze_workbook(
 
     sheets, formula_analysis = read_with_formulas(filename, content, header_row=header_row)
     data_profile = profile_workbook(sheets)
+    prepared = catalog(filename, content, header_row, sheets=sheets)
+    data_profile["chat_index"] = {
+        n: {k:f.attrs[k] for k in ("recomputed","unsupported","links","fallback")}
+        for n,f in prepared.items()
+    }
     data_profile["import_report"] = {
         name: {"header_row": frame.attrs["header_row"],
                "header_edits": frame.attrs["header_edits"]}
