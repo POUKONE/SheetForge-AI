@@ -1,7 +1,7 @@
 import Navbar from "./components/layout/Navbar";
 
 import ImportPage from "./pages/ImportPage";
-import ReviewPage from "./pages/ReviewPage";
+import PreparePage from "./pages/PreparePage";
 
 import {
   useWorkbookAnalysis,
@@ -27,7 +27,7 @@ function App() {
       <Navbar currentStep={session ? 2 : 1} />
 
       {session ? (
-        <ReviewPage
+        <PreparePage
           {...session}
           onBack={reset}
         />

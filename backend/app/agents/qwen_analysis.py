@@ -204,7 +204,7 @@ def analyze(sheets,selected,question,previous=None):
                 usage["total_tokens"]=None
             issue=str(exc)[:160] if type(exc) is ValueError else "Structure invalide. Respecte le schéma JSON."
             if attempt:
-                raise failure(422,"Deux propositions de Qwen écartées. "+issue+" Précise la mesure, la feuille ou le filtre.",usage,start) from exc
+                raise failure(422,"Je ne peux pas confirmer ce résultat. "+issue,usage,start) from exc
             if isinstance(raw,str) and len(raw)<=1600:
                 messages.append({"role":"assistant","content":raw})
             messages.append({"role":"user","content":json.dumps({"validation_error":issue,"allowed_sheets":list(sheets),"instruction":"Replan from the original question. Fix this error or clarify."})})

@@ -149,7 +149,7 @@ function ReviewPage({
         "
       >
         <ArrowLeft size={20} />
-        Retour à l’import
+        Retour à la préparation
       </button>
 
       <div className="mb-10">

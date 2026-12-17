@@ -89,3 +89,6 @@ def analyze_excel(
             status_code=422,
             detail="Invalid or corrupted Excel workbook.",
         ) from error
+
+from .preparation import router as preparation_router
+router.include_router(preparation_router)

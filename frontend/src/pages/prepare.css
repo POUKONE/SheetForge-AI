@@ -1,0 +1,25 @@
+.prep{max-width:1600px;margin:auto;padding:2vw;color:#193044;font:14px/1.5 system-ui}
+.prep h1,.prep h2{font-weight:730;font-size:21px;overflow-wrap:anywhere}
+.prep h2{font-size:17px}
+.prep small{color:#17674e;letter-spacing:.13em;font-weight:700}
+.prep p{color:#506677;margin:5px 0}
+.prep .pbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0}
+.prep .pbar>div{margin-right:auto}
+.prep button,.prep select,.prep textarea{border:1px solid #d5dfe6;background:white;padding:8px 12px;border-radius:8px;font-weight:550;cursor:pointer}
+.prep button:hover,.prep button[aria-pressed=true]{background:#e2f5ee;color:#175b49;box-shadow:inset 0 0 0 1px #2c926f}
+.prep button.primary{background:#11634e;color:white}
+.prep button:disabled{opacity:.52;cursor:default}
+.prep fieldset,.prep section{min-width:0}
+.prep .pbody{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}
+.prep aside,.prep .ptable{border:1px solid #d5dfe6;border-radius:12px;background:white;max-height:62vh;overflow:auto}
+.prep aside{padding:16px}
+.prep aside>*{margin-bottom:10px}
+.prep aside button,.prep select,.prep textarea{width:100%;margin-top:5px}
+.prep pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f6fa;padding:6px;margin:4px 0}
+.prep table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:13px}
+.prep thead{position:sticky;top:0;background:#eff4f7;z-index:1}
+.prep td,.prep th{border:1px solid #e4eaef}
+.prep th{padding:0 6px}
+.prep table button{display:block;width:100%;background:transparent;max-width:230px;overflow:hidden;text-overflow:ellipsis;text-align:left;border:0;border-radius:0;font-weight:inherit}
+.prep [role=alert]{color:#a52524}
+@media(max-width:850px){.prep .pbody{grid-template-columns:100%}.prep .ptable{max-height:40vh}}

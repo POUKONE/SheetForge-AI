@@ -2,6 +2,14 @@
 from backend.app.services.status_counts import count_status
 from backend.app.services.reasoning import dispatch, reformulate, verify
 import hashlib
+from backend.app.services.sales_insights import insights
+from backend.app.services.discovery import discover, attach
+from backend.app.services.workbook_context import answer as context_answer
+from backend.app.services.investigate import eligible, investigate, Study
+from backend.app.services.records import brief
+from backend.app.services.workbook_search import route, direct, ask_sheet
+import logging
+from backend.app.services.records import lookup, assist
 from typing import Literal
 from backend.app.agents.qwen_analysis import analyze as qwen_analyze, complex_request, local_config
 import json
@@ -145,24 +153,83 @@ def plan_question(message, columns, previous=None, frame=None):
         raise HTTPException(503, "Ollama indisponible. Les calculs rapides restent accessibles.") from exc
 
 
+@router.post("/discover")
+def discovery(file: UploadFile = File(...), header_row: int | None = Form(None,ge=0),
+              use_ai: bool = Form(True)):
+    raw=file.file.read(MAX_FILE_SIZE+1)
+    if len(raw)>MAX_FILE_SIZE:
+        raise HTTPException(413,"Maximum 5 Mo.")
+    try:
+        return discover(file.filename or "",raw,header_row,use_ai)
+    except (ValueError,BadZipFile,ParseError,InvalidFileException,KeyError,IndexError,EOFError) as exc:
+        raise HTTPException(422,"Impossible de lire ce classeur. Vérifie le fichier et les en-têtes.") from exc
+
+
 @router.post("/query")
-def query_workbook(file: UploadFile = File(...), worksheet: str = Form(...),
+def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(None),
                    message: str = Form(..., min_length=1, max_length=2000),
                    header_row: int | None = Form(None, ge=0),
                    previous_plan: str | None = Form(None, max_length=16000),
                    context_id: str | None = Form(None, max_length=64),
+                   focus: str | None = Form(None,max_length=1000),
+                   interactive: bool = Form(False),
+                   discovery_mode: Literal["local","hybrid"] | None = Form(None),
+                   previous_study: str | None = Form(None,max_length=6000),
                    mode: Literal["auto","qwen"] | None = Form(None)):
     raw = file.file.read(MAX_FILE_SIZE + 1)
     if len(raw) > MAX_FILE_SIZE:
         raise HTTPException(413, "Maximum 5 Mo.")
     try:
         sheets = catalog(file.filename or "", raw, header_row=header_row)
-        if worksheet not in sheets or not message.strip():
+        worksheet=worksheet or None
+        if (worksheet is not None and worksheet not in sheets) or not message.strip():
             raise ValueError("Vérifie la feuille sélectionnée et la question.")
-        frame = sheets[worksheet]
         digest = hashlib.sha256(raw)
         digest.update(json.dumps([worksheet, header_row]).encode())
         scope = digest.hexdigest()
+        if (focus or previous_plan or previous_study) and scope!=context_id:
+            raise HTTPException(409,"Le classeur ou la feuille a changé. Recommence la discussion.")
+        global_search=worksheet is None
+        if global_search and mode is None:
+            mode="auto"
+        preferred,message,pending=route(sheets,message,worksheet)
+        worksheet=preferred or max(sheets,key=lambda n:len(sheets[n]))
+        frame=sheets[worksheet]
+        if global_search:
+            if discovery_mode:
+                report=discover(file.filename or "",raw,header_row,False)
+                sheets=attach(sheets,report["links"])
+                study=None
+                if previous_study:
+                    try:
+                        study=json.loads(previous_study)
+                        Study.model_validate(study["plan"])
+                        months=study.get("months")
+                        if months and (not isinstance(months,list) or len(months)!=2 or not all(
+                                isinstance(v,str) and re.fullmatch(r"\d{4}-\d{2}",v) for v in months)):
+                            raise ValueError
+                    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+                        raise HTTPException(422,"Contexte invalide. Recommence la discussion.") from exc
+                if norm(message) in ("quelles sont les relations","explore les relations","quels sont les liens entre les feuilles","comment sont liees les feuilles"):
+                    lines=[x["label"]+f' · {x["cardinality"]} · {x["covered"]}/{x["distinct"]} clés distinctes · {x["missing"]} vides · '+
+                           ("compatible" if x["status"]=="verified" else "à vérifier, jointure suspendue") for x in report["links"]]
+                    return {**brief("Relations",lines or ["Aucun lien fiable identifié par clé."]),"context_id":scope}
+                lines=context_answer(report,message,preferred)
+                if lines:
+                    return {**brief("Lecture métier",lines),"context_id":scope}
+                if eligible(message,report,study) and not re.search(r"achet\w* moins|moins achet",norm(message)):
+                    return {**investigate(sheets,report,message,preferred,study,discovery_mode=="hybrid"),"context_id":scope}
+            explanation=insights(sheets,message,preferred)
+            if explanation:
+                return {**explanation,"context_id":scope}
+            found=direct(sheets,message,focus,preferred)
+            if found:
+                return {**found,"context_id":scope}
+            if pending and not (previous_plan and norm(message).startswith("et ")):
+                return {**pending,"context_id":scope}
+        record=lookup(sheets,preferred,message,focus)
+        if record:
+            return {**record,"context_id":scope}
         if norm(message) in ("resume ce fichier","resume les donnees","analyse ces donnees","fais une synthese","que contient ce fichier","que peux-tu me dire sur ces donnees","resume ce classeur","quelles sont les feuilles","liste les colonnes"):
             return {**summary(sheets),"context_id":scope}
         if norm(message) in ("resume cette feuille","analyse cette feuille"):
@@ -176,13 +243,13 @@ def query_workbook(file: UploadFile = File(...), worksheet: str = Form(...),
                 previous = Plan.model_validate_json(previous_plan)
             except ValidationError as exc:
                 raise HTTPException(422, "Contexte invalide. Démarre une nouvelle discussion.") from exc
-        resolved=dispatch(sheets,worksheet,message,previous)
+        resolved=dispatch(sheets,preferred,message,previous)
         if isinstance(resolved,dict):
             return {**resolved,"context_id":scope}
         if isinstance(resolved,Plan):
             return {**execute(sheets,resolved.source_sheet,resolved,ZERO),"context_id":scope}
         if mode=="qwen" or (mode=="auto" and complex_request(message)):
-            return {**qwen_analyze(sheets,worksheet,message,previous),"context_id":scope}
+            return {**qwen_analyze(sheets,preferred if global_search else worksheet,message,previous),"context_id":scope}
         original=message
         message=reformulate(sheets,message)
         text = norm(message)
@@ -190,7 +257,7 @@ def query_workbook(file: UploadFile = File(...), worksheet: str = Form(...),
         if follow and previous.source_sheet in sheets:
             worksheet=previous.source_sheet
             frame=sheets[worksheet]
-        plan=None if follow else match(sheets,worksheet,message)
+        plan=None if follow else match(sheets,preferred if global_search else worksheet,message)
         # Legacy status detail only when a single matching rule needs its missing-grade audit.
         audit=(isinstance(plan,Plan) and plan.operation=="count" and len(plan.filters)==1
                and not plan.group_by and plan.filters[0].comparison=="="
@@ -212,11 +279,15 @@ def query_workbook(file: UploadFile = File(...), worksheet: str = Form(...),
         usage=ZERO
         if plan is None:
             if mode=="auto":
+                if global_search and not preferred and not follow:
+                    if norm(message).startswith(("nombre de lignes","combien de lignes","somme de ","moyenne de ")):
+                        return {**ask_sheet(sheets,message),"context_id":scope}
+                    return {**qwen_analyze(sheets,None,original,previous),"context_id":scope}
                 local=_follow_up(message,frame,previous) or simple_plan(message,list(frame.columns))
                 if local is None:
                     local=quick_analysis(message,frame,previous)
                 if local is None:
-                    return {**qwen_analyze(sheets,worksheet,original,previous),"context_id":scope}
+                    return {**qwen_analyze(sheets,preferred if global_search else worksheet,original,previous),"context_id":scope}
                 name=local.source_sheet or worksheet
                 if name not in sheets:
                     raise ValueError("Feuille de contexte inconnue.")
@@ -245,7 +316,24 @@ def query_workbook(file: UploadFile = File(...), worksheet: str = Form(...),
         if usage["api_calls"]:
             answer["sources"].append("Plan proposé par le modèle local. Vérifie les filtres et la mesure.")
         return {**answer,"context_id":scope}
+    except HTTPException as error:
+        if not interactive or error.status_code not in (422,503):
+            raise
+        logging.getLogger(__name__).info("Chat fallback HTTP %d",error.status_code)
+        a=assist(sheets,worksheet,message,error.status_code==503)
+        h=error.headers or {}
+        if "X-SheetForge-Calls" in h:
+            t=h.get("X-SheetForge-Tokens","")
+            a["usage"]={"model":h.get("X-SheetForge-Model"),"api_calls":int(h["X-SheetForge-Calls"]),
+                        "total_tokens":int(t) if t.isdigit() else None}
+        return {**a,"context_id":scope}
     except ValueError as exc:
+        if "scope" in locals() and global_search and str(exc).startswith("Quelle feuille"):
+            return {**ask_sheet(sheets,message),"context_id":scope}
+        if interactive and "scope" in locals():
+            a=assist(sheets,worksheet,message)
+            a["overview"][0]=str(exc)
+            return {**a,"context_id":scope}
         raise HTTPException(422, str(exc)) from exc
     except (BadZipFile, ParseError, InvalidFileException, KeyError, IndexError, EOFError) as exc:
         raise HTTPException(422, "Classeur illisible.") from exc
