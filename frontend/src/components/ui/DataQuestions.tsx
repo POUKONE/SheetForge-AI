@@ -4,6 +4,11 @@ import type { SheetProfile } from "../../types/workbook";
 import { upload } from "../../services/api";
 
 type Answer = {
+  commentary?: string[];
+  baseline_filter?: {column:string;comparison:string;value:string|number};
+  ai_notice?: string;
+  reading_origin?: string;
+
   study?: {plan:Record<string,unknown>;months:string[]};
   requires_human_review?: boolean;
   overview?: string[];
@@ -22,7 +27,7 @@ type Answer = {
   total: number;
   groups: number;
   usage: {model?: string; duration_ms?: number; api_calls: number; total_tokens: number | null};
-  plan: {operation: string; column: string | null; group_by: string | null;
+  plan: {source_sheet?:string;filters?:{column:string;comparison:string;value:string|number}[];operation: string; column: string | null; group_by: string | null;
     order: string; filter_column: string | null; comparison: string | null; value: string | number | null};
   rows: {group: string | number | null; result: number | null; rows: number; missing: number}[];
 };
@@ -51,6 +56,11 @@ function ResponseBubble({data}: {data: Answer}) {
     missing: "Le nombre de valeurs absentes dans " + column, count: "Le nombre de lignes"
   };
   return <>
+    {data.commentary&&<section className="mb-3 rounded-xl bg-emerald-50 p-3 text-emerald-950">
+      <strong>{data.reading_origin}</strong>
+      {data.ai_notice&&<p className="mt-1 text-xs">{data.ai_notice}</p>}
+      {data.commentary.map((line,i)=><p key={i} className="mt-1">{line}</p>)}
+    </section>}
     <p className="mb-2 break-words text-xs font-medium text-muted">{data.label}</p>
     {data.insight && <p className="mb-3 leading-relaxed">{data.insight}</p>}
     {plan.group_by ? <>
@@ -92,7 +102,7 @@ function Conversation({file, sheets, headerRow}: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const history = [...turns].reverse();
   const focused = history.find(t => t.answer && t.answer.kind !== "clarify")?.answer;
-  const last = history.find(t => t.answer && (!t.answer.overview || t.answer.focus || t.answer.study))?.answer;
+  const last = focused?.plan ? focused : undefined;
   const previous = last?.study || last?.additional || last?.focus ? undefined : last;
   useEffect(() => {
     const node = log.current;
@@ -105,7 +115,7 @@ function Conversation({file, sheets, headerRow}: Props) {
     setTurns([...turns, {question}]);
     setBusy(true);
     setInput("");
-    const fields: Record<string,string> = {message:question, mode, interactive:"true",discovery_mode:"hybrid"};
+    const fields: Record<string,string> = {message:question, mode, conversation:"true", interactive:"true",discovery_mode:"hybrid"};
     if (focused?.study) {
       fields.previous_study=JSON.stringify(focused.study);
       fields.context_id=focused.context_id;
@@ -115,8 +125,9 @@ function Conversation({file, sheets, headerRow}: Props) {
       fields.context_id=focused.context_id;
     }
     if (previous) {
-      fields.previous_plan = JSON.stringify(previous.plan);
+      fields.previous_plan = JSON.stringify({...previous.plan,source_sheet:previous.plan.source_sheet||previous.worksheet});
       fields.context_id = previous.context_id;
+      if(previous.baseline_filter)fields.baseline_filter=JSON.stringify(previous.baseline_filter);
     }
     try {
       const answer = await upload<Answer>("/api/agent/query", file, headerRow, fields, 270000);
@@ -137,11 +148,16 @@ function Conversation({file, sheets, headerRow}: Props) {
   if (previous?.plan.filter_column || previous?.label.includes(" = ")) prompts.unshift("Sans filtre");
   if (previous?.plan.group_by && previous.groups > 3) prompts.unshift("Top 3");
 
+  if(previous?.plan && ["sum","avg","min","max","count","distinct","missing"].includes(previous.plan.operation)){
+    prompts.unshift("Explique ce résultat");
+    if(previous.plan.filters?.some(c=>c.column.startsWith("Mois · "))) prompts.unshift("Tous les mois");
+    if(previous.plan.filters?.length) prompts.push("Sans filtre");
+  }
   return <>
     <div role="log" aria-label="Échanges avec SheetForge" aria-live="polite" ref={log}
       className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 p-4">
       <div className="w-fit max-w-[94%] rounded-2xl rounded-tl-sm border border-border bg-white p-4">
-        <p>Je recherche dans <strong>{sheets.length === 1 ? "la feuille du classeur" : "les "+sheets.length+" feuilles"}</strong>. Pose ta question directement, avec un nom ou un identifiant si tu cherches une fiche.</p>
+        <p>Je recherche dans <strong>{sheets.length === 1 ? "la feuille du classeur" : "les "+sheets.length+" feuilles"}</strong>. Après un calcul, tu peux préciser un autre groupe ou une autre période. « Explique ce résultat » détaille le calcul.</p>
         <details className="mt-2 text-sm text-muted"><summary className="cursor-pointer">Feuilles et colonnes</summary>
           {sheets.map(s => <div key={s.sheet_name} className="mt-2">
             <strong>{s.sheet_name} · {fmt(s.total_rows)} lignes</strong>
@@ -184,7 +200,10 @@ function Conversation({file, sheets, headerRow}: Props) {
         </label>
         <span className="text-muted">{mode==="auto"?"Qwen si nécessaire":"Priorité au modèle local"}</span>
       </div>
-      <div className="mb-3 flex flex-wrap gap-2">{[...new Set(prompts)].slice(0,2).map(q =>
+      {previous&&<div className="mb-2 break-words rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
+        <b>Contexte · {previous.worksheet}</b><br/>{previous.label}
+      </div>}
+      <div className="mb-3 flex flex-wrap gap-2">{[...new Set(prompts)].slice(0,3).map(q =>
         <button key={q} type="button" disabled={busy} onClick={() => void send(q)}
           className="max-w-full break-words rounded-xl bg-primary-light px-3 py-2 text-xs text-primary">{q}</button>)}</div>
       {focused?.focus && <p className="mb-2 text-xs font-medium text-primary">

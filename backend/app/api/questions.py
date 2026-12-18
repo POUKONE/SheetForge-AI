@@ -1,5 +1,6 @@
 """Read-only workbook questions. The model never supplies executable SQL."""
 from backend.app.services.status_counts import count_status
+from backend.app.services.conversation64 import continue_chat
 from backend.app.services.reasoning import dispatch, reformulate, verify
 import hashlib
 from backend.app.services.sales_insights import insights
@@ -170,10 +171,12 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
                    message: str = Form(..., min_length=1, max_length=2000),
                    header_row: int | None = Form(None, ge=0),
                    previous_plan: str | None = Form(None, max_length=16000),
+                   baseline_filter: str | None = Form(None, max_length=6000),
                    context_id: str | None = Form(None, max_length=64),
                    focus: str | None = Form(None,max_length=1000),
                    interactive: bool = Form(False),
                    discovery_mode: Literal["local","hybrid"] | None = Form(None),
+                   conversation: bool = Form(False),
                    previous_study: str | None = Form(None,max_length=6000),
                    mode: Literal["auto","qwen"] | None = Form(None)):
     raw = file.file.read(MAX_FILE_SIZE + 1)
@@ -187,7 +190,7 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
         digest = hashlib.sha256(raw)
         digest.update(json.dumps([worksheet, header_row]).encode())
         scope = digest.hexdigest()
-        if (focus or previous_plan or previous_study) and scope!=context_id:
+        if (focus or previous_plan or previous_study or baseline_filter) and scope!=context_id:
             raise HTTPException(409,"Le classeur ou la feuille a changé. Recommence la discussion.")
         global_search=worksheet is None
         if global_search and mode is None:
@@ -199,6 +202,10 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
             if discovery_mode:
                 report=discover(file.filename or "",raw,header_row,False)
                 sheets=attach(sheets,report["links"])
+                if conversation and not previous_study and not focus:
+                    result=continue_chat(sheets,report,message,previous_plan,preferred,discovery_mode=="hybrid",baseline_filter)
+                    if result is not None:
+                        return {**result,"context_id":scope}
                 study=None
                 if previous_study:
                     try:
