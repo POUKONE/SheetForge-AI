@@ -1,0 +1,20 @@
+digraph SheetForge {
+ graph [rankdir=TB bgcolor="#111516" pad=.38 nodesep=.38 ranksep=.40 fontname="DejaVu Sans" label="SheetForge AI   /   Local workflow" labelloc=t fontsize=22 fontcolor="#e8ffc5"]
+ node [shape=box style="rounded,filled" fontname="DejaVu Sans" fontsize=12 fontcolor="white" fillcolor="#232e30" color="#41585c" margin=".22,.14"]
+ edge [color="#a1b5b2" arrowsize=.7 fontname="DejaVu Sans" fontsize=10 fontcolor="#dce8e7"]
+ ui [label="React  /  Excel import\nPreview and optional cleanup"]
+ api [label="FastAPI  /  Python\nProfile columns and check links"]
+ ai [label="Ollama  /  Qwen 2.5 7B\nSuggest context and rank observations" color="#ffa442"]
+ review [label="Founder review\nChoose fields, KPI and edit rights" fillcolor="#c2fb76" fontcolor="#162014"]
+ db [label="SQLite  /  Approved copy\nOverview, analysis and records"]
+ sql [label="Chat on current export\nValidated filters and SQL calculations"]
+ answer [label="Evidence for the founder\nNumbers, scope and limitations" color="#c2fb76"]
+ ui -> api
+ {rank=same;api;ai}
+ api -> ai [dir=both style=dashed label=" local inference "]
+ api -> review [label=" proposed configuration"]
+ review -> db [label=" approval required" color="#c2fb76"]
+ db -> sql [label=" read-only snapshot"]
+ sql -> ai [dir=both style=dashed label=" optional interpretation"]
+ sql -> answer
+}
