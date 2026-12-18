@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 
 from ..agents.context_model import Local, Strict
+from .context65 import enrich
 from .dialogue import norm, number
 from .dashboard import month_key
 from .investigate import MONTHS
@@ -14,7 +15,8 @@ from .semantic import execute, ZERO
 OPS={"somme":"sum","total":"sum","sum":"sum","moyenne":"avg","average":"avg",
      "minimum":"min","maximum":"max"}
 FOLLOW=r"^(?:et |and |what about |meme chose |idem |plutot |pour |en |par |compare avec |compare to |sans filtre|tous les mois)"
-EXPLAIN={"explique ce resultat","explique moi ce resultat","comment arrives tu a ce resultat",
+EXPLAIN={"pourquoi cette baisse","pourquoi cette hausse","explique cette variation",
+         "pourquoi cet ecart","explique cette baisse","explique cette hausse","explique ce resultat","explique moi ce resultat","comment arrives tu a ce resultat",
          "comment as tu calcule ce resultat","explique le calcul","explain this result"}
 
 
@@ -131,11 +133,11 @@ def explain_checked(answer,hybrid):
         facts=answer["commentary"]+["Ces chiffres mesurent un écart. Ils ne permettent pas à eux seuls d’en identifier la cause."]
     if answer["plan"]["group_by"]:
         facts.append(f'{len(rows)} groupes affichés sur {answer["groups"]}. Le premier résultat concerne uniquement son groupe.')
-    if lead["missing"]:
+    if lead["missing"] and not answer.get("baseline_filter"):
         facts.append(f'{lead["missing"]} valeurs absentes dans le premier résultat.')
     checks=["Une même entité apparaît-elle sur plusieurs lignes ?",
             "Les filtres couvrent-ils toute la population que tu souhaites étudier ?"]
-    if lead["missing"]:
+    if lead["missing"] and not answer.get("baseline_filter"):
         checks.append("Les valeurs absentes peuvent-elles modifier l’interprétation ?")
     if answer.get("baseline_filter"):
         checks=["Les deux sélections couvrent-elles le même périmètre et la même durée ?",
@@ -145,6 +147,8 @@ def explain_checked(answer,hybrid):
                       {"constats":facts,"questions":checks},90) if hybrid else None
     good=result and 0<=result.lead<len(facts) and 0<=result.question<len(checks)
     if good and not answer.get("baseline_filter"):
+        facts.insert(0,facts.pop(result.lead))
+    if good and answer.get("baseline_filter") and result.lead>=5 and result.lead<len(facts)-1:
         facts.insert(0,facts.pop(result.lead))
     answer["commentary"]=facts+["À vérifier · "+checks[result.question if good else 0]]
     answer["usage"]=ai.usage
@@ -205,6 +209,8 @@ def suggest(question,p,f,roles,months,hybrid):
 def continue_chat(sheets,report,question,previous,preferred,hybrid,baseline_filter=None):
     text=clean(question)
     explain=text in EXPLAIN
+    if explain and ("baisse" in text or "hausse" in text or "variation" in text or text=="pourquoi cet ecart") and not baseline_filter:
+        return clarify("Lance d’abord une comparaison entre deux résultats pour vérifier cette variation.")
     follow=bool(previous and (explain or re.match(FOLLOW,text)))
     comparison=bool(re.match(r"^compare (avec|to) ",text))
     try:
@@ -316,12 +322,19 @@ def continue_chat(sheets,report,question,previous,preferred,hybrid,baseline_filt
                 answer["baseline_filter"]=prior[0].model_dump()
             answer["commentary"]=[before["label"]+" · "+number(a),answer["label"]+" · "+number(b),
                                   "Écart du second résultat par rapport au premier · "+number(delta)+percent]
+            if explain and (("baisse" in text and delta>=0) or ("hausse" in text and delta<=0)):
+                answer["commentary"].append("Le sens de variation demandé ne correspond pas aux chiffres observés.")
             if explain:
                 answer["commentary"].append("Calcul · "+number(b)+" − "+number(a)+" = "+number(delta)+
                     (". Variation · "+number(delta)+" ÷ "+number(a)+" × 100 = "+number(100*delta/a)+" %." if a>0
                     else ". Taux non calculé car le résultat initial est nul ou négatif."))
                 answer["commentary"].append(f'Lignes retenues · {before["matched"]} puis {answer["matched"]}.')
             answer["reading_origin"]="Comparaison vérifiée"
+        if explain and answer.get("baseline_filter"):
+            try:
+                enrich(answer,before,f,old,p,roles,months)
+            except (ValueError,TypeError,KeyError,ArithmeticError):
+                answer["commentary"].append("Contexte complémentaire incomplet. Vérifie les colonnes et les filtres.")
         if explain:
             return explain_checked(answer,hybrid)
         return answer
