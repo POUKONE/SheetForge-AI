@@ -49,3 +49,6 @@ def health_check():
 app.include_router(upload_router)
 app.include_router(chat_router)
 app.include_router(simulation_router)
+
+from backend.app.api.apps import router as apps_router
+app.include_router(apps_router)

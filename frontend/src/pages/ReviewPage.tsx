@@ -1,3 +1,4 @@
+import Builder from "../generated/Builder";
 import DataQuestions from "../components/ui/DataQuestions";
 import { useMemo, useState } from "react";
 import { workbookRules, type RuleGroup } from "../utils/workbookRules";
@@ -174,6 +175,7 @@ function ReviewPage({
         </div>
       </div>
 
+      <Builder file={file} headerRow={headerRow}/>
       {/* Indicateurs */}
 
       <section
