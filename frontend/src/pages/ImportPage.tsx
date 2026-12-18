@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Table2,
   CirclePlay,
+  X,
   ArrowRight,
   LoaderCircle,
   AlertCircle,
@@ -26,6 +27,34 @@ function ImportPage({
   error,
   onReset,
 }: ImportPageProps) {
+  const demo = useRef<HTMLDialogElement>(null);
+  const player = useRef<HTMLVideoElement>(null);
+  const [demoError, setDemoError] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const demoPath = import.meta.env.BASE_URL + "demo/";
+  const workbook = "SheetForge_Demo_V6.xlsx";
+  const video = demoPath + "SheetForge_Navigation_EN.mp4";
+
+  async function tryWorkbook() {
+    setFetching(true);
+    setDemoError("");
+    try {
+      const response = await fetch(demoPath + workbook);
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      if (await blob.slice(0, 2).text() !== "PK") throw new Error();
+      if (!demo.current?.open) return;
+      demo.current.close();
+      await onAnalyze(new File([blob], workbook, {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }), 1);
+    } catch {
+      setDemoError("Could not load the demo workbook. Check the demo files and try again.");
+    } finally {
+      setFetching(false);
+    }
+  }
+
   const [header, setHeader] = useState("");
   const [selectedFile, setSelectedFile] =
     useState<File | null>(null);
@@ -152,10 +181,19 @@ function ImportPage({
 
         <button
           type="button"
-          disabled
-          title="Demo workbook coming soon"
+          disabled={loading || fetching}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setDemoError("");
+            demo.current?.showModal();
+            const media = player.current;
+            if (media) {
+              media.src = video;
+              void media.play().catch(() => { /* Native controls remain available. */ });
+            }
+          }}
           className="
-            mt-7 flex items-center gap-3
+            mt-7 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
             text-base font-medium text-heading
             md:text-lg
           "
@@ -169,6 +207,45 @@ function ImportPage({
             Try the demo workbook
           </span>
         </button>
+
+        <dialog
+          ref={demo}
+          aria-labelledby="demo-title"
+          className="m-auto max-h-[94dvh] w-[94vw] max-w-4xl overflow-auto rounded-3xl bg-white text-heading shadow-2xl backdrop:bg-black/70"
+          onClose={() => {
+            const media = player.current;
+            if (media) {
+              media.pause();
+              media.removeAttribute("src");
+              media.load();
+            }
+          }}
+        >
+          <header className="flex items-center justify-between gap-3 px-5 py-4">
+            <div>
+              <h2 id="demo-title" className="text-xl font-bold">Energy Monitor</h2>
+              <p className="text-sm text-muted">SheetForge walkthrough · English · 2 min 09 s</p>
+            </div>
+            <button type="button" aria-label="Close demo" onClick={() => demo.current?.close()}
+              className="cursor-pointer rounded-full border border-border p-2 hover:bg-gray-100">
+              <X size={20} />
+            </button>
+          </header>
+          <video ref={player} controls playsInline preload="none" aria-label="SheetForge walkthrough with English captions"
+            className="block max-h-[57dvh] w-full bg-black" style={{aspectRatio: "1360 / 1000"}} />
+          <footer className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <div className="text-sm">
+              <p className="mb-1">2 sites · 4 readings · Synthetic data</p>
+              <a className="text-primary underline" href={demoPath + workbook} download>Download Excel</a>
+              <a className="ml-4 text-primary underline" href={video} download>Download video</a>
+            </div>
+            <button type="button" disabled={fetching || loading} onClick={tryWorkbook}
+              className="flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
+              {fetching ? "Loading…" : "Open demo workbook"} <ArrowRight size={18} />
+            </button>
+          </footer>
+          {demoError && <p role="alert" className="px-5 pb-4 text-red-700">{demoError}</p>}
+        </dialog>
       </section>
 
       {/* Emplacement de l'illustration 3D */}
