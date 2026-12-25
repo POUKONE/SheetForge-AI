@@ -97,7 +97,8 @@ def match(sheets,selected,question):
         fields=[]
         filters=[]
         groups=[]
-        remote={c:sheets[other] for other,k in f.attrs['links'] for c in sheets[other] if c not in f}
+        remote={c:sheets[other] for other in [x[0] for x in [*f.attrs['links'],*f.attrs.get('aliases',[])]] if other in sheets
+                for c in sheets[other] if c not in f}
         for c in [*f.columns,*remote]:
             key=tokens(c)
             names=forms(key)
@@ -188,12 +189,14 @@ def execute(sheets,name,plan,usage):
     computed={c:d for c in used if (d:=derive(frame,c))}
     needed=(used-set(computed))|{base for base,_ in computed.values()}
     for c in sorted(needed-set(frame.columns)):
-        links=[(n,k) for n,k in frame.attrs['links'] if c in sheets[n]]
+        # Verified links, including those whose key has another name in the parent sheet.
+        links=[(n,k,k) for n,k in frame.attrs['links'] if c in sheets[n]]
+        links+=[x for x in frame.attrs.get('aliases',[]) if x[0] in sheets and c in sheets[x[0]]]
         if len(links)!=1 or c==plan.column:
             raise ValueError(f"Je ne peux pas rattacher {c} à {name} sans ambiguïté.")
-        n,k=links[0]
+        n,k,target=links[0]
         frame=frame.copy()
-        frame[c]=frame[k].map(dict(zip(sheets[n][k],sheets[n][c]))).astype(object)
+        frame[c]=frame[k].map(dict(zip(sheets[n][target],sheets[n][c]))).astype(object)
         sources.append(f"{n} via {k}")
     skipped=[]
     for c,(base,read) in sorted(computed.items()):

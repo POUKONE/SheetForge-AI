@@ -162,11 +162,13 @@ def ask_gemini(payload,timeout):
     day=take_call(user,limit)
     if not day:
         raise AIRefusal("quota",f"Tu as utilisé tes {limit} appels IA du jour. Les calculs directs restent disponibles. Réessaie demain.")
+    # Reading a whole workbook takes longer than a question.
+    patience=90 if sum(len(m["content"]) for m in payload["messages"])>50000 else 40
     connect,read=timeout if isinstance(timeout,tuple) else (3,timeout)
     for attempt in range(2):
         r=requests.post(GEMINI_URL.format(model_name("")),headers={"x-goog-api-key":key},
-                        json=gemini_body(payload,payload["options"]["num_predict"]+300),
-                        timeout=(connect,min(40,read)),allow_redirects=False)
+                        json=gemini_body(payload,payload["options"]["num_predict"]+300,payload["options"].get("thinking","MINIMAL")),
+                        timeout=(connect,min(patience,read)),allow_redirects=False)
         if r.status_code not in (429,500,502,503,504) or attempt or (wait:=seconds_asked(r))>5 or "PerDay" in r.text:
             break
         sleep(wait)

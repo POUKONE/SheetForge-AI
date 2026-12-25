@@ -96,6 +96,12 @@ def fits(phrase,column,strict=False):
     return bool(first) and any(close(first[0],p) for p in parts)
 
 
+def alias(phrase,sheets,name,column):
+    """Word of the trade recorded for this column when the workbook was read."""
+    words=sheets[name].attrs.get("business",{}).get("synonyms",{}).get(column,()) if name in sheets else ()
+    return any(has(phrase,w) for w in words)
+
+
 def requested(question,study=False):
     """Groups of phrases. In each group, one phrase must designate the calculated measure."""
     text=tokens(question)
@@ -152,7 +158,7 @@ def check(question,sheets,chosen,groups,axes=()):
     known=context(sheets)
     fields=[(n,c) for n,f in sheets.items() for c in f]
     for group in groups:
-        if any(fits(x,c) for x in group for c in [*names,*axes]):
+        if any(fits(x,c) for x in group for c in [*names,*axes]) or any(alias(x,sheets,n,c) for x in group for n,c in chosen):
             continue
         # Skip the rows and categories, then the closest phrase names the measure.
         phrase=next((x for x in group if head(x) and not any(has(x,w) for w in known)
@@ -167,7 +173,7 @@ def check(question,sheets,chosen,groups,axes=()):
             if any(c in numeric(sheets[n]) for n,c in other):
                 raise ValueError(f"La question porte sur {other[0][1]}, pas sur {names[0] if names else 'une autre mesure'}.")
             continue
-        if not head(phrase) or any(fits(phrase,c) for _,c in fields):
+        if not head(phrase) or any(fits(phrase,c) or alias(phrase,sheets,n,c) for n,c in fields):
             continue
         raise missing(" ".join(head(phrase)),sheets,question)
 

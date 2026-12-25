@@ -8,6 +8,8 @@ from backend.app.services.discovery import discover, attach
 from backend.app.services.workbook_context import answer as context_answer
 from backend.app.services.investigate import eligible, investigate, Study
 from backend.app.services.records import brief
+from backend.app.services import business
+from backend.app.services.writer import add_usage, speak
 from backend.app.services.workbook_search import route, direct, ask_sheet
 import logging
 from backend.app.services.records import lookup, assist
@@ -218,8 +220,35 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
     raw = file.file.read(MAX_FILE_SIZE + 1)
     if len(raw) > MAX_FILE_SIZE:
         raise HTTPException(413, "Maximum 5 Mo.")
+    name=file.filename or ""
+    chat=conversation and discovery_mode=="hybrid"
+    about,usage=read_business(name,raw,header_row) if chat else (None,{})
+    answer=solve(name,raw,worksheet,message,header_row,previous_plan,baseline_filter,context_id,focus,interactive,
+                 discovery_mode,conversation,previous_study,mode,about)
+    if chat:
+        answer={**answer}
+        add_usage(answer,usage)
+        speak(answer,message,about,catalog(name,raw,header_row=header_row))
+    return answer
+
+
+def read_business(name,raw,header):
+    """The first question waits for the reading started at import. An unreadable file is reported by solve."""
     try:
-        sheets = catalog(file.filename or "", raw, header_row=header_row)
+        if not hosted():
+            return None,{}
+        about,usage,_=business.read(business.key_of(raw,header),catalog(name,raw,header_row=header),
+                                    discover(name,raw,header,False)["tables"])
+        return about,usage
+    except (AIRefusal,ValueError,BadZipFile,ParseError,InvalidFileException,KeyError,IndexError,EOFError):
+        return None,{}
+
+
+def solve(filename,raw,worksheet,message,header_row,previous_plan,baseline_filter,context_id,focus,interactive,
+          discovery_mode,conversation,previous_study,mode,about=None):
+    """Compute the verified answer."""
+    try:
+        sheets = business.equip(catalog(filename, raw, header_row=header_row),about)
         worksheet=worksheet or None
         if (worksheet is not None and worksheet not in sheets) or not message.strip():
             raise ValueError("Vérifie la feuille sélectionnée et la question.")
@@ -229,6 +258,10 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
         if (focus or previous_plan or previous_study or baseline_filter) and scope!=context_id:
             raise HTTPException(409,"Le classeur ou la feuille a changé. Recommence la discussion.")
         global_search=worksheet is None
+        if conversation:
+            said=business.talk(message,about,sheets)
+            if said:
+                return {**said,"context_id":scope}
         if global_search and mode is None:
             mode="auto"
         preferred,message,pending=route(sheets,message,worksheet)
@@ -236,12 +269,15 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
         frame=sheets[worksheet]
         if global_search:
             if discovery_mode:
-                report=discover(file.filename or "",raw,header_row,False)
+                report=discover(filename,raw,header_row,False)
                 sheets=attach(sheets,report["links"])
                 if conversation and not previous_study and not focus:
                     result=continue_chat(sheets,report,message,previous_plan,preferred,discovery_mode=="hybrid",baseline_filter)
                     if result is not None:
                         return {**result,"context_id":scope}
+                watch=business.vigilance(message,about,report,sheets)
+                if watch:
+                    return {**watch,"context_id":scope}
                 study=None
                 if previous_study:
                     try:

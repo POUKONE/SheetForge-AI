@@ -2,6 +2,7 @@
 import json
 import re
 from statistics import mean
+from .measures import numeric as numeric_columns
 from .dialogue import norm, number
 from .semantic import has, tokens, forms
 from .periods import parse as periods
@@ -49,6 +50,10 @@ def route(sheets,message,selected=None):
     top=[n for n in ranks if ranks[n]==max(ranks.values()) and ranks[n]]
     if len(top)==1:
         return top[0],message,None
+    # « température moyenne par région »: the sheet holding the measure leads, the other one describes the groups.
+    holders=[n for n in top if any(any(has(text,w) for w in forms(tokens(c))) for c in numeric_columns(sheets[n]))]
+    if len(top)>1 and len(holders)==1:
+        return holders[0],message,None
     if len(top)>1 and re.search(r"\b(somme|moyenne|minimum|maximum|mediane|total|repartition|average|sum)\b",text):
         return None,message,ask_sheet(top,message)
     return None,message,None

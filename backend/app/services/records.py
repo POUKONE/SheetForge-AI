@@ -26,6 +26,16 @@ def safe(c):
     return not PRIVATE.search(tokens(c))
 
 
+PERSONAL=re.compile(r"\b(nom|prenom|name|patient|client|customer|employe|salarie|eleve|etudiant|personne|contact|mobile|birth|naissance|commentaire|texte|description|note libre|matricule|responsable|manager|vendeur|commercial|conducteur|chauffeur|medecin|technicien|agent|interlocuteur|signataire|auteur|collaborateur|utilisateur|user|beneficiaire|titulaire|locataire|proprietaire|gerant|directeur)\b")
+THING=re.compile(r"\b(produit|site|article|machine|projet|service|ville|magasin|feuille|departement|region|categorie|matiere|cours|equipement|product|type|segment)\b")
+
+
+def personal(c):
+    """Column that may name or describe a person, judged by its title. Its values are never sent to a hosted model."""
+    k=tokens(re.sub(r"(?<=[a-zà-ÿ])(?=[A-Z])"," ",str(c)))
+    return not safe(c) or bool(PERSONAL.search(k)) and not THING.search(k)
+
+
 def numeric(v):
     return type(v) in (float,int) and isfinite(v)
 

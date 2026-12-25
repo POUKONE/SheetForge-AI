@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 
 from ..agents.context_model import Local, Strict
+from ..agents.provider import AIRefusal, hosted
 from .context65 import enrich
 from .dialogue import norm, number
 from .dashboard import YEAR_OF, month_key, year_key
@@ -147,6 +148,11 @@ def explain_checked(answer,hybrid):
         checks=["Les deux sélections couvrent-elles le même périmètre et la même durée ?",
                 "Le nombre de relevés a-t-il changé entre les deux sélections ?"]
     ai=Local(quick=True)
+    try:
+        # A hosted model writes the whole reply afterwards, see writer.speak.
+        hybrid=hybrid and not hosted()
+    except AIRefusal:
+        pass
     result=ai.request(Reading,"Choisis le constat le plus utile pour expliquer le calcul dans lead et une question de contrôle dans question. Indices à partir de zéro.",
                       {"constats":facts,"questions":checks},90) if hybrid else None
     good=result and 0<=result.lead<len(facts) and 0<=result.question<len(checks)

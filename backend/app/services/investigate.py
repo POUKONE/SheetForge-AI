@@ -173,6 +173,9 @@ def metric_plan(question,report,previous,preferred,ai,use_ai,sheets=None):
     summary=report.get("context",{})
     prompt["workbook_purpose"]=summary.get("model_title") or summary.get("title")
     prompt["links"]=[x["label"] for x in report["links"] if x["status"]=="verified"][:12]
+    about={n:f.attrs["business"] for n,f in (sheets or {}).items() if "business" in f.attrs}
+    if about:
+        prompt["business"]={n:dict(role=b["role"],one_row=b["row"],meanings=b["meanings"]) for n,b in about.items()}
     guess=propose(ai,options,prompt) if use_ai else None
     if not kind:
         if not guess or guess.operation in ("scenario","clarify"):
@@ -285,6 +288,7 @@ def filter_rows(sheets,p,report,question,guess):
     if p.operation!="scenario" and re.search(r"[<>]|\b(plus de|moins de|superieur|inferieur)\b",norm(question)):
         raise ValueError("Pour un seuil, utilise une simulation avec un opérateur explicite.")
     found={}
+    picked=None
     for c,link in dims.items():
         if link:
             parent=sheets[link["parent"]]
@@ -298,6 +302,10 @@ def filter_rows(sheets,p,report,question,guess):
               and tokens(v) not in ("sur","les","est","par","des","une","avec","pour","entre","total","moyenne")
               and has(text,tokens(v)) and not has(tokens(c),tokens(v))]
         if len(hits)>1:
+            # « Compare le Nord et le Sud » names the groups instead of the column.
+            if p.operation=="compare" and not picked and (p.group==c or not has(text,tokens(p.group))):
+                picked=c,hits
+                continue
             raise ValueError("Plusieurs valeurs pour "+c+". Demande une comparaison par "+c+" ou un filtre unique.")
         if hits:
             found[c]=hits[0]
@@ -312,7 +320,7 @@ def filter_rows(sheets,p,report,question,guess):
         raise ValueError("Une valeur appartient à plusieurs colonnes. Précise la dimension.")
     if guess and guess.sheet==p.sheet and guess.operation==p.operation and guess.measure==p.measure:
         for c,v in guess.where.items():
-            if c in dims and has(text,tokens(v)) and len(tokens(v))>=2:
+            if c in dims and not (picked and c==picked[0]) and has(text,tokens(v)) and len(tokens(v))>=2:
                 found[c]=v
     p.where.update(found)
     if len(p.where)>4 or (" sans " in " "+text+" " and "sans filtre" not in text):
@@ -326,6 +334,12 @@ def filter_rows(sheets,p,report,question,guess):
             sources.append(dims[c]["label"])
         frame=frame.loc[frame[c].map(lambda x:norm(x)==norm(v))]
         sources.append(f"{c} = {v}")
+    if picked:
+        p.group,kept=picked
+        frame=frame.loc[frame[p.group].isin(kept)]
+        if dims[p.group]:
+            sources.append(dims[p.group]["label"])
+        sources.append(p.group+" · "+", ".join(kept))
     if frame.empty:
         raise ValueError("Aucune ligne ne correspond aux filtres.")
     return frame,list(dict.fromkeys(sources))
@@ -441,13 +455,14 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
         if guess:
             mismatch=differences(p,guess)
             attempts.append({"proposal":guess.model_dump(),"differences":mismatch})
-            if mismatch and guess.operation!="clarify":
+            if mismatch and guess.operation!="clarify" and ai.name=="Qwen":
                 revised=propose(ai,prompt["workbook"],prompt,mismatch)
                 if revised:
                     guess=revised
                     attempts.append({"proposal":guess.model_dump(),"differences":differences(p,guess)})
         explanation=None
-        if use_ai and guess:
+        # A hosted model writes the whole reply afterwards, see writer.speak.
+        if use_ai and guess and ai.name=="Qwen":
             explanation=ai.request(Commentary,
                 "Interprète les observations vérifiées. Sélectionne par index à partir de zéro la conclusion "
                 "puis ses preuves. Propose uniquement une question de vérification, sans chiffre, action, affirmation ni causalité.",

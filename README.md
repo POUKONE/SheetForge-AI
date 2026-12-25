@@ -45,9 +45,11 @@ App ownership is stored in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB
 `SHEETFORGE_AI` in `.env` selects the model for the whole server. Restart the backend after a change.
 
 - `qwen` (default): local Qwen through Ollama. Nothing leaves the machine, and calls are not limited.
-- `gemini`: Gemini 3.5 Flash-Lite, with `GEMINI_API_KEY` in `.env`. Each account gets `SHEETFORGE_AI_DAILY_LIMIT` calls per UTC day (50 by default). Calls that Gemini refuses are not counted. Direct calculations keep working when the quota is used.
+- `gemini`: reads the whole workbook once to understand the business, then plans questions and writes the answers. Uses Gemini 3.5 Flash-Lite, with `GEMINI_API_KEY` in `.env`. Each account gets `SHEETFORGE_AI_DAILY_LIMIT` calls per UTC day (50 by default). Calls that Gemini refuses are not counted. Direct calculations keep working when the quota is used.
 
-With Gemini, sheet and column names, questions, computed results and some cell values are sent to Google. The Excel file is not. The interface says so. Google may review data sent through its free tier, so keep it for demos with fictional data. Real users in the EEA, Switzerland or the UK require the paid service. In both cases Python checks the plan and computes every figure.
+With Gemini, the content of the workbook, the questions and the computed results are sent to Google as text. Values are hidden for columns whose title names a person, a contact, a comment or a secret. This relies on column titles only, and a name typed in a question is sent. Above about 400,000 characters, rows are taken evenly from each sheet and the interface shows how many were read. A question usually takes two calls: one to plan it and one to write the answer. A refused text is rewritten once, which takes one more call.
+
+Python checks the numbers, months, units and direction in each written answer. If one is not in the computed result, SheetForge shows the calculated result without the written text. Google may review data sent through its free tier, so keep it for demos with fictional data. Real users in the EEA, Switzerland or the UK require the paid service. In both cases Python checks the plan and computes every figure.
 
 ## Judge walkthrough
 1. Upload SheetForge_Demo_V6.xlsx, then sign in or create an account when asked. Expand **Lecture métier**. Two sites have four readings. Site_ID repeats and points to Sites.Code_Site.

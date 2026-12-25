@@ -32,6 +32,6 @@ export function aiLabel(ai?: AIStatus) {
 
 export function privacyNotice(ai?: AIStatus) {
   return ai?.hosted
-    ? "Les noms de feuilles et de colonnes, tes questions, les résultats et certaines valeurs sont envoyés à Google (" + ai.name + "). Le fichier Excel ne l’est pas."
+    ? "Le contenu du classeur, tes questions et les résultats sont envoyés à Google (" + ai.name + ") pour comprendre ton activité et rédiger les réponses. Les valeurs des colonnes dont le titre désigne une personne, un contact, un commentaire ou un secret sont masquées."
     : "";
 }

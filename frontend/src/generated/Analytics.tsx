@@ -15,7 +15,7 @@ type Study={
   flags:{id:number;source:N;value:number}[];flagCount:number;bounds:number[]|null;
   coefficient:N;pairs:number;scenario:null|{above:number;total:number;threshold:number};
 };
-type Reading={selected:null|{facts:string[];question:string};usage:{api_calls:number;total_tokens:N;model:string}};
+type Reading={text?:string|null;notice?:string|null;selected:null|{facts:string[];question:string};usage:{api_calls:number;total_tokens:N;model:string}};
 type Props={m:Module;appKey:string;index:number;version:number;q:string;category:string;ask:()=>void};
 const pct=(v:N)=>v===null?"—":f(v)+" %";
 const sign=(v:N)=>v!==null&&v>0?"+"+f(v):f(v);
@@ -96,12 +96,12 @@ export default function Analytics({m,index,appKey,version,q,category,ask}:Props)
         <button onClick={()=>window.print()}><Printer size={16}/> Imprimer / PDF</button></div>
         <p>{m.sheet} · {a.n} fiches · {category?m.group+" = "+category:"Toutes catégories"}{q&&" · Recherche "+q}. Les mois sélectionnés concernent uniquement la comparaison. Les autres résultats couvrent toutes les périodes filtrées.</p>
         <ul>{a.facts.map((s,i)=><li key={i}>{s}</li>)}</ul>
-        <div className="sf-tabs"><button className="primary" disabled={pending} onClick={explain}><Sparkles size={16}/>{pending?"Lecture en cours…":"Prioriser avec "+(server?.name??"l’IA")}</button>
+        <div className="sf-tabs"><button className="primary" disabled={pending} onClick={explain}><Sparkles size={16}/>{pending?"Lecture en cours…":"Expliquer avec "+(server?.name??"l’IA")}</button>
         <button onClick={ask}>Ouvrir le chat</button></div>
         {server?.hosted&&<p>{privacyNotice(server)}</p>}
         {aiError&&<p role="alert">{aiError}</p>}
-        {ai&&<div className="a63-focus">{ai.selected?<><b>Lecture prioritaire · {ai.usage.model}</b>
-          {ai.selected.facts.map((s,i)=><p key={i}>{s}</p>)}<b>{ai.selected.question}</b></>:<p>Lecture IA indisponible ou non vérifiable. Les constats calculés restent disponibles.</p>}
+        {ai&&<div className="a63-focus">{ai.text?<><b>Ce qu’il faut retenir</b>{ai.text.split(/\n+/).map((s,i)=><p key={i}>{s}</p>)}</>:ai.selected?<><b>Lecture prioritaire · {ai.usage.model}</b>
+          {ai.selected.facts.map((s,i)=><p key={i}>{s}</p>)}<b>{ai.selected.question}</b></>:<p>{ai.notice} Lecture IA indisponible ou non vérifiable. Les constats calculés restent disponibles.</p>}
           <p>{ai.usage.api_calls} appel(s) · {f(ai.usage.total_tokens)} tokens</p></div>}
       </section>
       {!!date&&<article className="sf-dark"><h3>Comparaison · {a.label}</h3><ChangeTable a={a}/></article>}

@@ -13,6 +13,7 @@ from .semantic import tokens
 from .formula_extractor import parse_conditional_formula
 from .excel_reader import read_excel_file
 from .catalog import catalog
+from . import business
 from .workbook_context import grain, overview, accept_title
 
 MASK=re.compile(r"\b(nom|prenom|name|email|telephone|phone|adresse|address|mobile|birth|naissance|commentaire|texte|description|note libre|contact|patient|client|personne)\b")
@@ -123,7 +124,7 @@ def attach(sheets,edges):
     return out
 
 
-def describe(sheets,source,use_ai):
+def describe(sheets,source,use_ai,key=None):
     ai=Local()
     edges=relations(sheets)
     tables={}
@@ -134,6 +135,13 @@ def describe(sheets,source,use_ai):
     summary=overview(tables,edges)
     schema=Discovery.model_json_schema()
     schema["required"]=["purpose","sheets"]
+    about,usage,issue=business.read(key,sheets,tables) if use_ai and key else (None,None,None)
+    if about:
+        summary["model_title"]=about["title"] or None
+        for n,s in about["sheets"].items():
+            tables[n]["reading"]=dict(domain=about["sector"],entity=s["row"],role=s["role"],title=s["title"])
+    if about or issue:
+        return dict(context=summary,tables=tables,links=edges,usage={**ai.usage,**usage},warning=issue,business=about)
     if use_ai:
         batches=[]
         batch={}
@@ -183,7 +191,7 @@ def describe(sheets,source,use_ai):
                 r["relations"]=[x for x in r["relations"] if x in batch[reading.sheet]["relations"]]
                 r["rules"]=[x for x in r["rules"] if x in {rule["cell"] for rule in t["rules"]}]
                 t["reading"]=r
-    return dict(context=summary,tables=tables,links=edges,usage=ai.usage,warning=ai.issue)
+    return dict(context=summary,tables=tables,links=edges,usage=ai.usage,warning=ai.issue,business=None)
 
 
 _cache={}
@@ -210,7 +218,7 @@ def discover(filename,raw,header,use_ai=False):
 
 def build(key,filename,raw,header,ai):
     source=read_excel_file(filename,raw,header_row=header)
-    report=describe(catalog(filename,raw,header),source,ai)
+    report=describe(catalog(filename,raw,header),source,ai,key)
     with _lock:
         if key not in _cache and len(_cache)>=4:
             del _cache[min(_cache,key=lambda k:_cache[k][0])]

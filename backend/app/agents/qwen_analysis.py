@@ -15,6 +15,8 @@ from ..services.query_engine import Plan
 from ..services.reasoning import verify
 from ..services.measures import MissingMeasure, check_plans
 from ..services.periods import enforce
+from ..services.records import personal
+from ..services.vocabulary import forms
 from ..services.semantic import execute, tokens, has
 
 
@@ -35,6 +37,10 @@ Do not invent a threshold, date, causal explanation or forecast. If meaning is u
 Always include source_sheet using an exact key from workbook. Only use the provided columns.
 CA means chiffre d'affaires. A realized amount normally means sum. "clients distincts" means distinct on the client identifier.
 Use column=null for count and rate. Each step must contain filters (empty array if none), group_by (null if none).
+"""
+HOSTED="""activity, role, one_row, meanings and synonyms describe the business. Use them to pick the right sheet and column.
+linked_columns come from a parent sheet and are joined automatically: use them as group_by or filters exactly like
+the columns of that sheet. source_sheet stays the sheet that contains the measure.
 """
 
 
@@ -112,12 +118,34 @@ def context(sheets,selected,question,previous):
             # Limit automatic category disclosure to short status/flag lists.
             safe=bool(re.fullmatch(r"(statut|etat|status|resultat|decision)( [a-z]+)?",tokens(c)))
             hints=[v for v in vals if (safe and len(vals)<=10) or has(tokens(question),tokens(v))]
+            if hosted() and not hints and not personal(c) and len(vals)<=30:
+                hints=vals
             if hints:
-                statuses[c]=hints[:10]
+                statuses[c]=hints[:30 if hosted() else 10]
         data["workbook"][n]={"columns":fields,"rows":len(f),"categories":statuses,"links":f.attrs["links"]}
-    if len(json.dumps(data,ensure_ascii=False))>12500:
+        if hosted():
+            parents=[x[0] for x in [*f.attrs["links"],*f.attrs.get("aliases",[])] if x[0] in sheets]
+            data["workbook"][n]["linked_columns"]=[c for parent in parents for c in sheets[parent] if c not in f]
+        about=f.attrs.get("business")
+        if about:
+            data["activity"]=about["activity"]
+            data["workbook"][n].update(role=about["role"],one_row=about["row"],meanings=about["meanings"],synonyms=about["synonyms"])
+    if len(json.dumps(data,ensure_ascii=False))>(120000 if hosted() else 12500):
         raise HTTPException(422,"Le schéma dépasse le contexte local. Réduis le nombre de feuilles ou utilise le mode Auto pour les calculs directs.")
     return data
+
+
+def check_groups(question,sheets,steps):
+    """« par région » must not be answered by site when a Region column exists."""
+    wanted=[]
+    for m in re.finditer(r"\b(?:par|selon) (?:la |le |les |l |chaque )?([a-z0-9]+)(?: ([a-z0-9]+))?",tokens(question)):
+        for name in ([m[1]+" "+m[2]] if m[2] else [])+[m[1]]:
+            found={c for f in sheets.values() for c in f if name in forms(tokens(c))}
+            if found:
+                wanted.append((name,found))
+                break
+    if wanted and not any(p.group_by in found for p in steps for _,found in wanted):
+        raise ValueError(f"Le regroupement demandé est « {wanted[0][0]} ». Garde la feuille de la mesure et mets group_by={sorted(wanted[0][1])[0]}.")
 
 
 def validate_steps(sheets,question,steps,previous=None):
@@ -130,6 +158,7 @@ def validate_steps(sheets,question,steps,previous=None):
         raise ValueError("Mesure ou filtre ambigu.")
     if len({p.model_dump_json() for p in steps})!=len(steps):
         raise ValueError("Les calculs sont identiques.")
+    check_groups(question,sheets,steps)
     text=norm(question)
     ops={p.operation for p in steps}
     if re.search(r"\b(somme|total)\b",text) and re.search(r"\b(moyenne|moyen)\b",text) and not {"sum","avg"}<=ops:
@@ -185,7 +214,7 @@ def analyze(sheets,selected,question,previous=None):
         ctx=4096
     if len(json.dumps(data,ensure_ascii=False))>8000 and ctx==4096 and not hosted():
         raise HTTPException(422,"Schéma volumineux. Réduis le classeur ou configure SHEETFORGE_NUM_CTX=8192 si la mémoire le permet.")
-    messages=[{"role":"system","content":SYSTEM},{"role":"user","content":json.dumps(data,ensure_ascii=False)}]
+    messages=[{"role":"system","content":SYSTEM+(HOSTED if hosted() else "")},{"role":"user","content":json.dumps(data,ensure_ascii=False)}]
     usage={"model":model_name(OLLAMA_MODEL),"api_calls":0,"total_tokens":0}
     for attempt in range(2):
         payload={"model":OLLAMA_MODEL,"stream":False,"format":fmt,

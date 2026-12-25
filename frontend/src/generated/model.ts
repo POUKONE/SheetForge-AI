@@ -1,11 +1,11 @@
 import {authHeader} from "../account/supabase";
 import {base,watchSession} from "../services/api";
 export type Value=string|number|boolean|null;
-export type Field={name:string;kind:string;role:string;distinct:number;key:boolean;formula:boolean;replacements:number;
+export type Field={name:string;meaning?:string;unit?:string;kind:string;role:string;distinct:number;key:boolean;formula:boolean;replacements:number;
   rule:null|{input:string;operator:string;current_threshold:number;true_value:string;false_value:string}};
 export type Module={sheet:string;title:string;grain:string;fields:Field[];measure:string;group:string;agg:"count"|"sum"|"mean";editable:boolean};
-export type Proposal={title:string;modules:(Module&{rows:number;unresolved:number})[];links:{sheet:string;key:string;parent:string;target:string;label:string}[]};
-export type AppInfo={title:string;version:number;modules:Module[];links:{child:number;parent:number;label:string}[]};
+export type Proposal={title:string;about:string;modules:(Omit<Module,"title"|"agg">&{title?:string;agg?:Module["agg"];role?:string;useful?:boolean;rows:number;unresolved:number})[];links:{sheet:string;key:string;parent:string;target:string;label:string}[]};
+export type AppInfo={title:string;about?:string;version:number;modules:Module[];links:{child:number;parent:number;label:string}[]};
 export type Row={id:number;source:number|null;values:Value[]};
 export type Listing={total:number;value:number|null;filled:number;rows:Row[];bars:{name:string;value:number|null}[];options:string[];version:number};
 export class ApiError extends Error{

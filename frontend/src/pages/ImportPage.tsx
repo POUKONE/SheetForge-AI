@@ -1,3 +1,4 @@
+import { privacyNotice, useAI } from "../hooks/useAI";
 import { useRef, useState } from "react";
 
 import {
@@ -27,6 +28,7 @@ function ImportPage({
   error,
   onReset,
 }: ImportPageProps) {
+  const ai = useAI();
   const demo = useRef<HTMLDialogElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const [demoError, setDemoError] = useState("");
@@ -113,6 +115,7 @@ function ImportPage({
           and build an app your team can use.
         </p>
 
+        {ai?.hosted && <p className="mb-4 text-sm text-muted">{privacyNotice(ai)}</p>}
         <div inert={loading}>
   <FileUpload
     onFileSelect={(file) => {
