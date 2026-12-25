@@ -5,7 +5,7 @@ from collections import defaultdict
 from ..agents.context_model import Local, Strict
 from .context65 import enrich
 from .dialogue import norm, number
-from .dashboard import month_key
+from .dashboard import YEAR_OF, month_key, year_key
 from .investigate import MONTHS
 from .records import brief, safe
 from .query_engine import Condition, Plan
@@ -66,6 +66,10 @@ def prepare(sheets,report,name):
                 f[alias]=f[col].map(month_key).astype(object)
                 roles[alias]="mois"
                 months[alias]=col
+            # A previous answer may be limited to one year.
+            if YEAR_OF+col not in f:
+                f[YEAR_OF+col]=f[col].map(year_key).astype(object)
+                roles[YEAR_OF+col]="annee"
     return f,roles,origins,months
 
 

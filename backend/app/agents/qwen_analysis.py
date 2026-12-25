@@ -12,6 +12,8 @@ from .ollama_client import OLLAMA_MODEL, OLLAMA_TIMEOUT, OLLAMA_BASE_URL
 from ..services.dialogue import norm
 from ..services.query_engine import Plan
 from ..services.reasoning import verify
+from ..services.measures import MissingMeasure, check_plans
+from ..services.periods import enforce
 from ..services.semantic import execute, tokens, has
 
 
@@ -113,7 +115,12 @@ def context(sheets,selected,question,previous):
     return data
 
 
-def validate_steps(sheets,question,steps):
+def validate_steps(sheets,question,steps,previous=None):
+    """Return the steps, limited by Python to the period named in the question."""
+    check_plans(question,sheets,steps)
+    limited=[enforce(question,sheets,p,previous) for p in steps]
+    steps=[p for p,_ in limited]
+    periods=[(x.column,x.value) for _,added in limited for x in added]
     if any(p.operation=="clarify" for p in steps):
         raise ValueError("Mesure ou filtre ambigu.")
     if len({p.model_dump_json() for p in steps})!=len(steps):
@@ -151,9 +158,10 @@ def validate_steps(sheets,question,steps):
                     continue
                 if not any(k==col and norm(x)==norm(v) for k,x in filters) and v not in p.compare_values:
                     raise ValueError("Valeur mentionnée sans filtre correspondant dans "+col)
-        for _,value in filters:
-            if type(value) in (float,int) and not any(float(x.replace(',','.'))==value for x in re.findall(r"-?\d+(?:[.,]\d+)?",text)):
+        for col,value in filters:
+            if type(value) in (float,int) and (col,value) not in periods and not any(float(x.replace(',','.'))==value for x in re.findall(r"-?\d+(?:[.,]\d+)?",text)):
                 raise ValueError("Seuil numérique absent de la question.")
+    return steps
 
 
 def analyze(sheets,selected,question,previous=None):
@@ -197,8 +205,12 @@ def analyze(sheets,selected,question,previous=None):
             raw=result["message"]["content"]
             analysis=Analysis.model_validate_json(raw)
             steps=[resolve(sheets,p) for p in analysis.steps]
-            validate_steps(sheets,question,steps)
+            steps=validate_steps(sheets,question,steps,previous)
             answers=[execute(sheets,p.source_sheet,p,usage) for p in steps]
+        except MissingMeasure as exc:
+            usage["duration_ms"]=round((time.monotonic()-start)*1000)
+            exc.usage=usage
+            raise
         except (ValidationError,ValueError,TypeError,KeyError,IndexError) as exc:
             if not isinstance(result,dict):
                 usage["total_tokens"]=None

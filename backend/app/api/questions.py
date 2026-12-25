@@ -26,6 +26,8 @@ from pydantic import ValidationError
 from backend.app.agents.ollama_client import OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_TIMEOUT
 from backend.app.services.excel_reader import MAX_FILE_SIZE
 from backend.app.services.catalog import catalog
+from backend.app.services.measures import MissingMeasure, check_plans
+from backend.app.services.periods import enforce
 from backend.app.services.semantic import execute, match, summary, ZERO
 from backend.app.services.query_engine import Plan, Condition, run_query, simple_plan
 from backend.app.services.dialogue import quick_analysis, explain, norm, overview
@@ -104,7 +106,7 @@ def _follow_up(message, frame, previous):
     return None
 
 
-def plan_question(message, columns, previous=None, frame=None):
+def plan_question(message, columns, previous=None, frame=None, sheets=None, sheet=None):
     plan = _follow_up(message, frame, previous) if frame is not None else None
     if plan is None:
         plan = simple_plan(message, columns)
@@ -134,6 +136,13 @@ def plan_question(message, columns, previous=None, frame=None):
         response.raise_for_status()
         data = response.json()
         plan = Plan.model_validate_json(data["message"]["content"])
+        if sheets:
+            try:
+                check_plans(message,sheets,[plan])
+                plan,_=enforce(message,sheets,plan.model_copy(update={"source_sheet":plan.source_sheet or sheet}),previous)
+            except MissingMeasure as exc:
+                exc.usage={"api_calls":1,"model":OLLAMA_MODEL,"total_tokens":None}
+                raise
         verify(message,plan)
         text = norm(message)
         if plan.operation == "count" and not re.search(r"\b(combien|nombre|compte|denombre|count|many|number|effectif|frequence)\b", text):
@@ -148,6 +157,8 @@ def plan_question(message, columns, previous=None, frame=None):
         tokens = [data.get("prompt_eval_count"), data.get("eval_count")]
         return plan, {"api_calls": 1, "model": OLLAMA_MODEL,
                       "total_tokens": sum(tokens) if all(type(t) is int for t in tokens) else None}
+    except MissingMeasure:
+        raise
     except (ValidationError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, "Je ne peux pas vérifier ce calcul. Précise la mesure, les groupes et les filtres à utiliser.") from exc
     except requests.RequestException as exc:
@@ -308,7 +319,7 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
                              for c,labels in f.attrs["labels"].items() if any(norm(v) in norm(original) for v in labels)}
             } for n,f in sheets.items()}
             try:
-                plan,usage=plan_question(message,list(frame.columns),previous,frame)
+                plan,usage=plan_question(message,list(frame.columns),previous,frame,sheets,worksheet)
             except HTTPException as error:
                 if error.status_code not in (422,503):
                     raise
@@ -340,6 +351,9 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
         if interactive and "scope" in locals():
             a=assist(sheets,worksheet,message)
             a["overview"][0]=str(exc)
+            if isinstance(exc,MissingMeasure):
+                a["overview"]=[str(exc)]
+                a["usage"]=exc.usage or a["usage"]
             return {**a,"context_id":scope}
         raise HTTPException(422, str(exc)) from exc
     except (BadZipFile, ParseError, InvalidFileException, KeyError, IndexError, EOFError) as exc:

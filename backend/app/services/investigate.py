@@ -10,6 +10,8 @@ from .dialogue import norm,number
 from .semantic import has,tokens
 from .vocabulary import forms
 from .records import brief,WRITE
+from .measures import MissingMeasure,check_study
+from .periods import parse as read_periods,shown
 
 
 class Study(Strict):
@@ -154,7 +156,7 @@ def differences(plan,guess):
     return [k for k in keys if getattr(guess,k)!=getattr(plan,k)]
 
 
-def metric_plan(question,report,previous,preferred,ai,use_ai):
+def metric_plan(question,report,previous,preferred,ai,use_ai,sheets=None):
     text=tokens(question)
     options=describe(report)
     follow=previous is not None and re.match(r"^(et |pour |par |meme |plutot |explique |pourquoi )",norm(question))
@@ -253,6 +255,9 @@ def metric_plan(question,report,previous,preferred,ai,use_ai):
         if len(dates)!=1:
             raise ValueError("Indique une seule colonne de dates. "+", ".join(dates))
         dt=dates[0]
+    # A measure taken from the model or by default must still be the one requested.
+    if sheets and (len(explicit[n])<2 if kind=="correlation" else not explicit[n]) and not (old and old.sheet==n and old.measure==m):
+        check_study(question,sheets,n,ms if kind=="correlation" else [m],[c for c in (g,dt) if c])
     if valid and not avg and guess.aggregate=="mean" and not re.search(r"somme|total",text) and not old and kind in ("compare","trend"):
         avg=True
     p=Study(operation=kind,sheet=n,measure=m,group=g,time=dt,other=ms[1] if kind=="correlation" else "",
@@ -273,8 +278,8 @@ def filter_rows(sheets,p,report,question,guess):
     dims=dimensions(report,p.sheet)
     sources=[]
     text=tokens(question)
-    if p.operation not in ("trend","contributions") and (re.search(r"\b\d{4}-\d{2}\b",question) or any(has(text,v) for v in MONTHS)):
-        raise ValueError("Ce calcul ne filtre pas encore un mois isolé. Utilise une tendance mensuelle pour analyser les périodes.")
+    if p.operation not in ("trend","contributions") and any(read_periods(question)):
+        raise ValueError("Ce calcul ne filtre pas encore une période isolée. Utilise une tendance mensuelle pour analyser les périodes.")
     if re.search(r"\b(hors|sauf|depuis|exclure|avant|apres|trimestre|semaine|hier|annee|forecast)\b",text):
         raise ValueError("Ce filtre est ambigu. Précise une catégorie ou deux mois au format AAAA-MM.")
     if p.operation!="scenario" and re.search(r"[<>]|\b(plus de|moins de|superieur|inferieur)\b",norm(question)):
@@ -384,10 +389,13 @@ def calculate(f,p,q,previous):
         dates=sorted(periods.unique())
         if "" in dates or len(dates)<2:
             raise ValueError("Deux mois distincts avec des dates lisibles sont nécessaires.")
-        named=[i for i,v in enumerate(MONTHS,1) if has(tokens(q),v)]
-        selected=re.findall(r"\b\d{4}-\d{2}\b",q)
-        selected.extend(v for v in dates if int(v[-2:]) in named)
-        if named or selected or re.search(r"\b\d{4}\b",q):
+        named,_=read_periods(q)
+        selected=[]
+        for wanted in named:
+            if wanted.month:
+                months=[v for v in dates if int(v[-2:])==wanted.month and wanted.year in (None,int(v[:4]))]
+                selected.extend(months or [shown(wanted)])
+        if named or re.search(r"\b\d{4}\b",q):
             if len(set(selected))!=2 or not set(selected)<=set(dates):
                 raise ValueError("Précise deux mois disponibles · "+", ".join(dates[-12:]))
             left,right=sorted(selected)
@@ -426,7 +434,7 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
         if previous and not re.match(r"^(et |pour |par |meme |plutot |explique |pourquoi )",norm(q)):
             previous=None
         old=Study.model_validate(previous["plan"]) if previous else None
-        p,guess,prompt=metric_plan(q,report,old,preferred,ai,use_ai)
+        p,guess,prompt=metric_plan(q,report,old,preferred,ai,use_ai,sheets)
         f,sources=filter_rows(sheets,p,report,q,guess)
         lines,notes,months=calculate(f,p,q,previous)
         attempts=[]
@@ -463,7 +471,7 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
                          "indice hors limites" if explanation else "réponse absente ou invalide"}
         a["requires_human_review"]=p.operation=="scenario"
     except (ValueError,TypeError,KeyError,IndexError,ArithmeticError) as exc:
-        reason=str(exc) if type(exc) is ValueError and len(str(exc))<340 else "Quelle feuille, mesure et dimension veux-tu comparer ?"
+        reason=str(exc) if isinstance(exc,MissingMeasure) or type(exc) is ValueError and len(str(exc))<340 else "Quelle feuille, mesure et dimension veux-tu comparer ?"
         a=brief("Précisons l’analyse",[reason],kind="clarify")
     if ai.issue:
         a["overview"].append(ai.issue)

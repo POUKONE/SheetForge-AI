@@ -3,7 +3,7 @@
     python comparer_api.py --a-blanc     no network, checks the script itself
     python comparer_api.py               every provider that has a key in .env
 
-Keys: MISTRAL_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY.
+Keys: GEMINI_API_KEY (free tier), MISTRAL_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY.
 Only the synthetic demo workbook is sent. The application is not modified: inside this
 process, calls meant for Ollama are redirected to the provider being measured.
 """
@@ -27,7 +27,11 @@ DEMO=ROOT/"frontend/public/demo/SheetForge_Demo_V6.xlsx"
 REPORT=ROOT/"temp/comparaison_api.json"
 
 # Dollars per million tokens (input, output), official price lists read on 2026-12-25.
+# Gemini: the paid rate, shown for comparison. The free tier limits calls per minute, hence the pause.
 PROVIDERS={
+    "gemini":dict(label="Gemini 3.5 Flash-Lite",key="GEMINI_API_KEY",model="gemini-3.5-flash-lite",pause=6.5,
+                  url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                  price=(.30,2.50)),
     "mistral":dict(label="Mistral Small 4 (UE)",key="MISTRAL_API_KEY",model="mistral-small-2603",
                    url="https://api.eu.mistral.ai/v1/chat/completions",price=(.165,.66)),
     "openai":dict(label="GPT-6 Luna",key="OPENAI_API_KEY",model="gpt-6-luna",
@@ -51,7 +55,7 @@ def nullable(s):
 
 
 def strict(s):
-    """Same meaning, in the subset shared by the three providers."""
+    """Same meaning, in the subset shared by all providers."""
     out={k:s[k] for k in ("type","enum","const","$ref") if k in s}
     if is_map(s):
         pair={"key":{"type":"string"},"value":strict(s["additionalProperties"])}
@@ -100,6 +104,13 @@ def build(name,ollama,reasoning):
     # Tokenizers differ, so the application's limit gets the same margin everywhere.
     room=ollama["options"]["num_predict"]+(4000 if reasoning else 300)
     messages=ollama["messages"]
+    if name=="gemini":
+        # Thinking cannot be switched off and counts as output, so it gets extra room.
+        config=dict(responseMimeType="application/json",responseJsonSchema=schema,maxOutputTokens=room+700,
+                    thinkingConfig={"thinkingLevel":"LOW" if reasoning else "MINIMAL"})
+        turns=[dict(role="model" if m["role"]=="assistant" else "user",parts=[{"text":m["content"]}]) for m in messages[1:]]
+        return {"x-goog-api-key":key},dict(systemInstruction={"parts":[{"text":messages[0]["content"]}]},
+                                           contents=turns,generationConfig=config)
     if name=="anthropic":
         body=dict(model=p["model"],max_tokens=room,system=messages[0]["content"],messages=messages[1:],
                   thinking={"type":"adaptive"} if reasoning else {"type":"disabled"},
@@ -118,6 +129,12 @@ def build(name,ollama,reasoning):
 
 def read(name,data):
     """Text, input tokens, output tokens, truncated."""
+    if name=="gemini":
+        u=data["usageMetadata"]
+        answer=(data.get("candidates") or [{}])[0]
+        text="".join(b.get("text","") for b in answer.get("content",{}).get("parts",[]) if not b.get("thought"))
+        return (text,u.get("promptTokenCount",0),u.get("candidatesTokenCount",0)+u.get("thoughtsTokenCount",0),
+                answer.get("finishReason")=="MAX_TOKENS")
     u=data["usage"]
     if name=="anthropic":
         text="".join(b["text"] for b in data["content"] if b["type"]=="text")
@@ -145,6 +162,13 @@ class Gateway:
         self.calls=[]
         self.cost=0
         self.oracle=None
+        self.last=-math.inf
+        self.gap=PROVIDERS[name].get("pause",0) if args.pause is None else args.pause
+
+    def wait(self):
+        """Keep calls apart. Not counted in the measured delays."""
+        sleep(max(0,self.last+self.gap-perf_counter()))
+        self.last=perf_counter()
 
     def post(self,_url,json=None,timeout=None,**_):
         call=dict(status="erreur",raw=None)
@@ -159,6 +183,7 @@ class Gateway:
             raise Stop(f"budget de {self.args.budget} $ atteint")
         headers,body=build(self.name,json,self.args.raisonnement)
         for attempt in range(3):
+            self.wait()
             started=perf_counter()
             try:
                 r=requests.post(PROVIDERS[self.name]["url"],headers=headers,json=body,timeout=timeout,allow_redirects=False)
@@ -166,13 +191,16 @@ class Gateway:
                 call["status"]=type(exc).__name__
                 raise
             call["seconds"]=perf_counter()-started
-            if r.status_code not in (429,500,502,503,529) or attempt==2:
+            if r.status_code not in (429,500,502,503,529) or attempt==2 or "PerDay" in r.text:
                 break
             call["retries"]=attempt+1
-            sleep(2+4*attempt)
+            asked=re.search(r'"retryDelay":\s*"([\d.]+)s"',r.text)
+            sleep(min(65,float(asked[1])+1) if asked else 2+4*attempt)
         if r.status_code!=200:
             detail=r.text[:400].replace(os.environ[PROVIDERS[self.name]["key"]],"***")
             call["status"]=f"HTTP {r.status_code}"
+            if "PerDay" in r.text:
+                raise Stop("quota gratuit du jour épuisé, relance demain ou avec --repetitions 1")
             # A refused request says nothing about the model: stop instead of scoring it.
             raise Stop(f"HTTP {r.status_code} · {detail}")
         text,sent,received,cut=read(self.name,r.json())
@@ -329,11 +357,11 @@ def measure(name,args):
                     result=qwen_analysis.analyze(sheets,None,question)
                     good=expected is not None and matches(result,expected)
                     info=[[p["plan"]["operation"],p["rows"]] for p in [result,*result.get("additional",[])]]
-                except HTTPException as exc:
+                except (HTTPException,ValueError) as exc:
                     # The application refuses clarify plans, so look at what the model proposed.
                     last=gate.calls[-1]["raw"] or {}
                     good=expected is None and any(s.get("operation")=="clarify" for s in last.get("steps",[]))
-                    info=exc.detail
+                    info=getattr(exc,"detail",exc)
                 note("calculs" if expected else "prudence",question,good,mark,info)
 
             # 3. Analyses, compared with the plan Python derives by itself.
@@ -384,6 +412,8 @@ def show(results,args):
         cells="".join(f'{"/".join(map(str,r["scores"].get(k,["-"]))):>13}' for k in kinds)
         n=r["calls"] or 1
         print(f'{r["label"]:24}{cells}{str(r["median_s"])+" s":>10}{str(r["p90_s"])+" s":>12}{r["cost"]:>10.4f}{1000*r["cost"]/n:>15.3f}')
+    if any(r["name"]=="gemini" for r in results):
+        print("Gemini : le coût affiché est celui de l’offre payante. Il est de 0 $ avec une clé sans facturation.")
     for r in results:
         if r["stopped"]:
             print(f'\n{r["label"]} · test interrompu, scores incomplets · {r["stopped"]}')
@@ -401,12 +431,13 @@ def show(results,args):
 
 def main():
     sys.stdout.reconfigure(encoding="utf8")
-    parser=argparse.ArgumentParser(description="Compare Mistral, GPT-6 Luna et Claude Haiku sur le classeur de démo.")
+    parser=argparse.ArgumentParser(description="Compare Gemini, Mistral, GPT-6 Luna et Claude Haiku sur le classeur de démo.")
     parser.add_argument("--a-blanc",action="store_true",help="aucun appel réseau : vérifie seulement le script")
     parser.add_argument("--ia",nargs="+",choices=PROVIDERS,default=list(PROVIDERS),help="IA à tester")
     parser.add_argument("--repetitions",type=int,choices=range(1,11),default=3,metavar="1-10")
     parser.add_argument("--raisonnement",action="store_true",help="active le raisonnement (plus lent et plus cher)")
     parser.add_argument("--budget",type=float,default=.20,help="plafond en dollars par IA (0.20 par défaut)")
+    parser.add_argument("--pause",type=float,help="secondes entre deux appels (6.5 par défaut pour Gemini, 0 sinon)")
     args=parser.parse_args()
     load_dotenv(ROOT/".env")
     names=args.ia if args.a_blanc else [n for n in args.ia if os.environ.get(PROVIDERS[n]["key"])]

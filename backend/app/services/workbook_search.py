@@ -4,6 +4,7 @@ import re
 from statistics import mean
 from .dialogue import norm, number
 from .semantic import has, tokens, forms
+from .periods import parse as periods
 from .records import (identity, safe, NAMES, GROUPS, WRITE, entity, links, show,
                       brief, ref, numeric, display_rows)
 
@@ -147,7 +148,7 @@ def linked_answer(sheets,n,i,s):
         return brief("Enregistrements liés",["Plusieurs relations correspondent. Précise la feuille liée."]+[x[0] for x in target],focus=focus)
     child,key,indices,fields,filters=target[0]
     g=sheets[child]
-    if re.search(r"\b(sans|sauf|hors|pas|ou|depuis|entre|avant|apres|plus de|moins de|superieur\w*|inferieur\w*)\b|[<>]",s) or len({c for c,_ in filters})!=len(filters):
+    if re.search(r"\b(sans|sauf|hors|pas|ou|depuis|entre|avant|apres|plus de|moins de|superieur\w*|inferieur\w*)\b|[<>]",s) or any(periods(s)) or len({c for c,_ in filters})!=len(filters):
         return brief("Filtre à préciser",["Je ne peux pas isoler ce sous-ensemble avec certitude. Vérifie les enregistrements liés."],["Ses enregistrements"],focus)
     chosen=[j for j in indices if all(g.at[j,c]==v for c,v in filters)]
     target_key=next((target for parent,k,target in g.attrs.get("aliases",[]) if parent==n and k==key),key)

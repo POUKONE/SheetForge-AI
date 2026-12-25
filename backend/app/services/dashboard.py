@@ -3,7 +3,14 @@ from datetime import date, datetime
 import math
 
 
+# Columns computed from a date, named in filters as « Mois · Date ».
+MONTH_OF = "Mois · "
+YEAR_OF = "Année · "
+
+
 def month_key(value):
+    if isinstance(value, date):
+        return value.strftime("%Y-%m") if value == value else None
     if not isinstance(value, str):
         return None
     raw = value.strip()
@@ -14,6 +21,29 @@ def month_key(value):
         return d.isoformat()[:7]
     except ValueError:
         return None
+
+
+def year_key(value):
+    key = month_key(value)
+    return key and key[:4]
+
+
+def day_key(value):
+    """Full date only. A cell holding just a month gives None."""
+    if month_key(value) is None or (isinstance(value, str) and len(value.strip()) == 7):
+        return None
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    raw = value.strip()
+    return datetime.strptime(raw, "%d/%m/%Y").date().isoformat() if "/" in raw else raw[:10]
+
+
+def derive(frame, alias):
+    """Name of the date column behind a computed month or year, with its reader."""
+    for prefix, read in ((MONTH_OF, month_key), (YEAR_OF, year_key)):
+        if alias not in frame and alias.startswith(prefix):
+            return alias[len(prefix):], read
+    return None
 
 
 def summary(db, spec, index, col, base, args, metric, group, total, month):
