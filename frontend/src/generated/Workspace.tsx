@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,SlidersHorizontal,Download,Sparkles,LayoutDashboard
 import DataQuestions from "../components/ui/DataQuestions";
 import {analyzeWorkbook} from "../services/api";
 import type {SheetProfile} from "../types/workbook";
-import {call,format,print,type AppInfo,type Module,type Row} from "./model";
+import {ApiError,call,format,print,type AppInfo,type Module,type Row} from "./model";
 import Analytics from "./Analytics";
 import Dashboard,{type Report} from "./Dashboard";
 import "./studio.css";
@@ -93,6 +93,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
         <button className="circle" aria-expanded={search} title="Rechercher" aria-label="Rechercher" onClick={()=>{showSearch(!search);setQ("");setPage(0)}}><Search size={18}/></button>
       </fieldset>
     </div>
+    {view==="overview"&&app.about&&<p>{app.about}</p>}
     {search&&<input className="sf-search" autoFocus aria-label="Recherche" disabled={!!edit} maxLength={500} placeholder="Rechercher une fiche…" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/>}
     <div className="sf-rail">
       <button className="circle" title="Structure et règles" aria-label="Structure et règles" onClick={()=>{const el=document.querySelector<HTMLDetailsElement>(".sf62-details");if(el)el.open=!el.open}}><SlidersHorizontal size={19}/></button>
@@ -109,7 +110,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
 
       {data?<>{view==="overview"&&<Dashboard m={m} r={data} ask={()=>openView("analytics")}/>}
       {view==="analytics"&&<Analytics appKey={appKey} index={index} version={data.version} m={m} q={q} category={category} ask={ask}/>}
-      {view!=="analytics"&&      <section className="sf-panel"><h3>{view==="overview"?"Dernières fiches ajoutées · ":""}{m.title} · {format(data.total)} fiches</h3><div className="sf-table"><table><thead><tr><th>Fiche</th>{m.fields.map((f,i)=><th key={f.name} aria-sort={sort!==i?"none":desc?"descending":"ascending"}><button disabled={view==="overview"} onClick={()=>{setSort(i);setDesc(i===sort?!desc:false);setPage(0)}}>{f.name} {view==="records"&&(sort===i?(desc?"↓":"↑"):<ArrowUpDown size={13}/>)}</button></th>)}</tr></thead>
+      {view!=="analytics"&&      <section className="sf-panel"><h3>{view==="overview"?"Dernières fiches ajoutées · ":""}{m.title} · {format(data.total)} fiches</h3><div className="sf-table"><table><thead><tr><th>Fiche</th>{m.fields.map((f,i)=><th key={f.name} title={f.meaning||undefined} aria-sort={sort!==i?"none":desc?"descending":"ascending"}><button disabled={view==="overview"} onClick={()=>{setSort(i);setDesc(i===sort?!desc:false);setPage(0)}}>{f.name} {view==="records"&&(sort===i?(desc?"↓":"↑"):<ArrowUpDown size={13}/>)}</button></th>)}</tr></thead>
         <tbody>{data.rows.slice(0,view==="overview"?5:25).map(r=><tr key={r.id} onClick={()=>{if(!edit)beginEdit(r)}}><td><button onClick={()=>beginEdit(r)}>#{r.id}</button></td>{r.values.map((v,i)=><td key={i} title={print(v)}>{m.fields[i].name===m.group?<span className={"sf62-badge"+(m.fields[i].rule?.true_value===v?" matched":"")}>{print(v)}</span>:print(v)}</td>)}</tr>)}</tbody></table></div>
         {!data.total&&<p>Aucune fiche pour cette sélection.</p>}
         {view==="overview"?<div className="sf-row"><button onClick={()=>openView("records")}>Toutes les fiches <ArrowRight size={16}/></button></div>:<div className="sf-row"><span>{format(data.total)} résultats · page {page+1} / {Math.max(1,Math.ceil(data.total/25))}</span>
@@ -126,13 +127,14 @@ export default function Workspace({appKey}:{appKey:string}){
 
   const [index,select]=useState(0);
   const [error,setError]=useState("");
+  const [orphan,setOrphan]=useState(false);
   const [snapshot,setSnapshot]=useState<{file:File;sheets:SheetProfile[]}>();
   const [loading,setLoading]=useState(false);
   const [chat,setChat]=useState(false);
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
     let live=true;
-    call<AppInfo>(appKey,"current").then(r=>{if(live)setApp(r)}).catch(e=>{if(live)setError(e.message)});
+    call<AppInfo>(appKey,"current").then(r=>{if(live)setApp(r)}).catch(e=>{if(live){setError(e.message);setOrphan(e instanceof ApiError&&e.status===409)}});
     return ()=>{live=false};
   },[appKey]);
   useEffect(()=>{
@@ -155,12 +157,20 @@ export default function Workspace({appKey}:{appKey:string}){
     if(!window.confirm("Supprimer définitivement cette application locale et toutes ses fiches ?"))return;
     try{await call(appKey,"current?confirmed=true","DELETE");window.location.replace("#/")}catch(e){setError((e as Error).message)}
   }
+  async function claim(){
+    try{
+      await call(appKey,"claim","POST");
+      setApp(await call<AppInfo>(appKey,"current"));
+      setError("");setOrphan(false);
+    }catch(e){setError((e as Error).message)}
+  }
   function invalidate(){setSnapshot(undefined);setRevision(x=>x+1);setError("")}
   function navigate(next:string,i=index){
     setView(next);select(i);window.scrollTo(0,0);
   }
   function assistant(){setError("");setChat(true);window.scrollTo(0,0)}
-  if(!app)return <main className="sf6 sf-runtime"><a href="#/">SheetForge</a><p role={error?"alert":"status"}>{error||"Ouverture de l’application…"}</p></main>;
+  if(!app)return <main className="sf6 sf-runtime"><a href="#/">SheetForge</a><p role={error?"alert":"status"}>{error||"Ouverture de l’application…"}</p>
+    {orphan&&<><p>Elle a été créée avant l’arrivée des comptes. Une fois rattachée, toi seul pourras l’ouvrir.</p><button className="primary" onClick={claim}>Rattacher à mon compte</button></>}</main>;
   return <main className="sf6 sf62">
     <header className="sf-top">
       <a href="#/" title="Retour à SheetForge" aria-label="SheetForge"><Zap size={24} strokeWidth={3}/></a>

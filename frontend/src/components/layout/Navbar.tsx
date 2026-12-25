@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { CircleHelp, Check, X } from "lucide-react";
+import { useAccount } from "../../account/context";
 
 type NavbarProps = {
   currentStep: 1 | 2 | 3;
@@ -12,6 +13,7 @@ const steps = [
 ];
 
 function Navbar({ currentStep }: NavbarProps) {
+  const { user, openAccount } = useAccount();
   const helpDialog = useRef<HTMLDialogElement>(null);
 
   return (
@@ -133,15 +135,16 @@ function Navbar({ currentStep }: NavbarProps) {
             <CircleHelp size={30} strokeWidth={1.5} />
           </button>
 
-          <div
+          <button
+            type="button"
+            onClick={() => openAccount()}
             className="
-              flex h-10 w-10 items-center justify-center
-              rounded-full bg-heading text-sm
+              rounded-full bg-heading px-5 py-2.5 text-sm
               font-semibold text-white
             "
           >
-            IP
-          </div>
+            {user ? "Mes applications" : "Se connecter"}
+          </button>
         </div>
       </div>
 

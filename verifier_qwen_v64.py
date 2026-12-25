@@ -4,10 +4,12 @@ import json
 import sys
 from time import perf_counter
 import requests
+from connexion_locale import sign_in
 from demo_v6 import create_demo
 
 
 def main():
+    session=sign_in(requests.Session())
     if "--preparer" in sys.argv:
         from backend.app.agents.qwen_analysis import OLLAMA_MODEL, OLLAMA_BASE_URL, local_config
         local_config()
@@ -37,7 +39,7 @@ def main():
             if previous.get("baseline_filter"):
                 fields["baseline_filter"]=json.dumps(previous["baseline_filter"])
         start=perf_counter()
-        response=requests.post("http://127.0.0.1:8000/api/agent/query",data=fields,
+        response=session.post("http://127.0.0.1:8000/api/agent/query",data=fields,
                                files={"file":("demo.xlsx",book.getvalue())},timeout=150)
         if response.status_code != 200:
             raise SystemExit(f"HTTP {response.status_code} · {response.text[:400]}")

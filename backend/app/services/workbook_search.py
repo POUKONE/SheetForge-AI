@@ -2,8 +2,10 @@
 import json
 import re
 from statistics import mean
+from .measures import numeric as numeric_columns
 from .dialogue import norm, number
 from .semantic import has, tokens, forms
+from .periods import parse as periods
 from .records import (identity, safe, NAMES, GROUPS, WRITE, entity, links, show,
                       brief, ref, numeric, display_rows)
 
@@ -48,6 +50,10 @@ def route(sheets,message,selected=None):
     top=[n for n in ranks if ranks[n]==max(ranks.values()) and ranks[n]]
     if len(top)==1:
         return top[0],message,None
+    # « température moyenne par région »: the sheet holding the measure leads, the other one describes the groups.
+    holders=[n for n in top if any(any(has(text,w) for w in forms(tokens(c))) for c in numeric_columns(sheets[n]))]
+    if len(top)>1 and len(holders)==1:
+        return holders[0],message,None
     if len(top)>1 and re.search(r"\b(somme|moyenne|minimum|maximum|mediane|total|repartition|average|sum)\b",text):
         return None,message,ask_sheet(top,message)
     return None,message,None
@@ -147,7 +153,7 @@ def linked_answer(sheets,n,i,s):
         return brief("Enregistrements liés",["Plusieurs relations correspondent. Précise la feuille liée."]+[x[0] for x in target],focus=focus)
     child,key,indices,fields,filters=target[0]
     g=sheets[child]
-    if re.search(r"\b(sans|sauf|hors|pas|ou|depuis|entre|avant|apres|plus de|moins de|superieur\w*|inferieur\w*)\b|[<>]",s) or len({c for c,_ in filters})!=len(filters):
+    if re.search(r"\b(sans|sauf|hors|pas|ou|depuis|entre|avant|apres|plus de|moins de|superieur\w*|inferieur\w*)\b|[<>]",s) or any(periods(s)) or len({c for c,_ in filters})!=len(filters):
         return brief("Filtre à préciser",["Je ne peux pas isoler ce sous-ensemble avec certitude. Vérifie les enregistrements liés."],["Ses enregistrements"],focus)
     chosen=[j for j in indices if all(g.at[j,c]==v for c,v in filters)]
     target_key=next((target for parent,k,target in g.attrs.get("aliases",[]) if parent==n and k==key),key)

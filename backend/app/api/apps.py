@@ -14,17 +14,19 @@ from typing import Literal
 from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from .auth import current_user, remember_account
 from .simulation import _read_rule, SUPPORTED_OPERATORS
+from ..services import business, owners
 from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
 from ..services.excel_reader import read_excel_file, MAX_FILE_SIZE, MAX_ROWS
-from ..services.records import numeric, safe
+from ..services.records import numeric, personal, safe
 from ..services.dialogue import norm
 
 router=APIRouter(prefix="/api/apps",tags=["Applications locales"])
@@ -46,6 +48,7 @@ class Selection(Strict):
 
 class Blueprint(Strict):
     title:str=Field(min_length=1,max_length=120)
+    about:str=Field("",max_length=700)
     modules:list[Selection]=Field(min_length=1,max_length=10)
     approved:bool
 
@@ -81,7 +84,7 @@ def rule_for(raw,index):
     return rule
 
 
-def propose(name,content,header):
+def propose(name,content,header,about=None):
     report=discover(name,content,header,False)
     frames=catalog(name,content,header)
     raw=read_excel_file(name,content,header_row=header)
@@ -103,21 +106,35 @@ def propose(name,content,header):
             rule=rule_for(raw[n],i) if formula else None
             if rule and (not safe(rule["input"]) or str(rule["true_value"]).startswith("=") or str(rule["false_value"]).startswith("=")):
                 rule=None
-            fields.append(dict(name=col,kind=kind,role=info["role"],distinct=info["distinct"],
+            told=about["columns"].get(n,{}).get(col,{}) if about else {}
+            fields.append(dict(name=col,meaning=told.get("meaning",""),unit=told.get("unit",""),kind=kind,role=info["role"],distinct=info["distinct"],
                                key=col in t["unit"]["keys"],formula=formula,rule=rule,
                                replacements=f.attrs["fallback"].get(col,0)))
         if not fields:
             continue
         group=next((x["name"] for x in fields if x["role"]=="dimension" and 1<x["distinct"]<=30),"")
         measure=next((x["name"] for x in fields if x["role"]=="mesure" and not x["formula"]),"")
-        modules.append(dict(sheet=n,rows=len(f),grain=t["unit"]["description"],fields=fields,
+        view=about["sheets"].get(n) if about else None
+        extra={}
+        if view:
+            # The names were checked against the workbook. Formulas stay excluded from the main measure.
+            names={x["name"]:x for x in fields}
+            if view["measure"] in names and not names[view["measure"]]["formula"]:
+                measure=view["measure"]
+            if view["group"] in names:
+                group=view["group"]
+            extra=dict(title=view["title"],role=view["role"],useful=view["useful"],
+                       agg=(view["aggregate"] if view["aggregate"]!="count" else "mean") if measure and view["measure"]==measure else "count")
+        modules.append(dict(**extra,sheet=n,rows=len(f),grain=t["unit"]["description"],fields=fields,
                             group=group,measure=measure,unresolved=t["unresolved"]))
     if not modules:
         fail("Aucune colonne disponible pour cette application.")
     context=report["context"]
-    modules.sort(key=lambda m:m["sheet"]!=context["focus"])
-    title=context["model_title"] or (context["title"] if context["focus"] else Path(name).stem)
-    return dict(title=title[:120],modules=modules,links=[e for e in report["links"] if e["status"]=="verified"]),frames
+    modules.sort(key=lambda m:(not m.get("useful",True),m["sheet"]!=context["focus"]))
+    if about and not any(m.get("useful") for m in modules):
+        modules[0]["useful"]=True
+    title=(about["title"] if about else "") or context["model_title"] or (context["title"] if context["focus"] else Path(name).stem)
+    return dict(title=title[:120],about=about["description"] if about else "",modules=modules,links=[e for e in report["links"] if e["status"]=="verified"]),frames
 
 
 def compile_app(plan,proposal):
@@ -154,7 +171,7 @@ def compile_app(plan,proposal):
         parent=next((i for i,m in enumerate(plan.modules) if m.sheet==e["parent"] and e["target"] in m.fields),None)
         if child is not None and parent is not None:
             links.append(dict(child=child,parent=parent,key=e["key"],target=e["target"],label=e["label"]))
-    return dict(title=plan.title.strip(),modules=modules,links=links)
+    return dict(title=plan.title.strip(),about=plan.about.strip(),modules=modules,links=links)
 
 
 def db_path(key):
@@ -178,6 +195,18 @@ def session(key,write=False):
         yield db,json.loads(result[0]),result[1]
 
 
+def owned_key(x_app_key:str=Header(...),user=Depends(current_user)):
+    """The link identifies an app. Only its owner's session opens it."""
+    if not db_path(x_app_key).is_file():
+        fail("Application introuvable.",404)
+    owner=owners.app_owner(x_app_key)
+    if owner is None:
+        fail("Cette application n’est rattachée à aucun compte.",409)
+    if owner!=user["id"]:
+        fail("Application introuvable.",404)
+    return x_app_key
+
+
 def compute(fields,row):
     data=dict(zip([x["name"] for x in fields],row))
     for i,x in enumerate(fields):
@@ -193,13 +222,19 @@ def packed(row):
     return json.dumps(row,ensure_ascii=False,allow_nan=False),norm(" ".join(str(x) for x in row if x is not None))
 
 
-@router.post("/generate")
-def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000)):
+@router.post("/generate",dependencies=[Depends(remember_account)])
+def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000),
+             user=Depends(current_user)):
     raw=file.file.read(MAX_FILE_SIZE+1)
     if len(raw)>MAX_FILE_SIZE:
         fail("Maximum 5 Mo.",413)
     try:
-        proposal,frames=propose(file.filename or "",raw,header_row)
+        name=file.filename or ""
+        key=business.key_of(raw,header_row)
+        about=business.known(key)
+        if not about and not blueprint:
+            about=business.read(key,catalog(name,raw,header_row),discover(name,raw,header_row,False)["tables"])[0]
+        proposal,frames=propose(name,raw,header_row,about)
         if not blueprint:
             return proposal
         plan=Blueprint.model_validate_json(blueprint)
@@ -227,6 +262,7 @@ def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),bluep
                         data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
                         yield i,line,*packed(compute(m["fields"],data))
                 db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
+        owners.attach_app(key,user["id"],spec["title"])
         return {"key":key}
     except Exception:
         path.unlink(missing_ok=True)
@@ -244,14 +280,30 @@ def expr(m,name):
     return f"json_extract(data,'$[{index}]')"
 
 
+@router.get("/mine")
+def mine(response:Response,user=Depends(current_user)):
+    response.headers["Cache-Control"]="no-store"
+    return owners.user_apps(user["id"])
+
+
+@router.post("/claim")
+def claim(x_app_key:str=Header(...),user=Depends(current_user)):
+    """Attach an app created before accounts existed. Its secret link is the proof."""
+    with session(x_app_key) as (_,spec,_version):
+        title=spec["title"]
+    if not owners.attach_app(x_app_key,user["id"],title) and owners.app_owner(x_app_key)!=user["id"]:
+        fail("Application introuvable.",404)
+    return {"key":x_app_key}
+
+
 @router.get("/current")
-def current(x_app_key:str=Header(...)):
+def current(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (_,spec,version):
         return {**spec,"version":version}
 
 
 @router.get("/rows")
-def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=-1,descending:bool=False,x_app_key:str=Header(...)):
+def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=-1,descending:bool=False,x_app_key:str=Depends(owned_key)):
     if page<0 or page>MAX_ROWS or len(q)>500:
         fail("Recherche ou page invalide.")
     with session(x_app_key) as (db,spec,version):
@@ -339,7 +391,7 @@ def parse_field(field,value):
 
 
 @router.post("/records")
-def change(req:Change,x_app_key:str=Header(...)):
+def change(req:Change,x_app_key:str=Depends(owned_key)):
     if not req.confirmed:
         fail("Confirmation requise.",409)
     with session(x_app_key,True) as (db,spec,version):
@@ -401,7 +453,7 @@ def change(req:Change,x_app_key:str=Header(...)):
 
 
 @router.get("/export")
-def export(x_app_key:str=Header(...)):
+def export(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (db,spec,version):
         book=Workbook(write_only=True)
         def literal(ws,value):
@@ -421,13 +473,14 @@ def export(x_app_key:str=Header(...)):
 
 
 @router.delete("/current")
-def remove(confirmed:bool=False,x_app_key:str=Header(...)):
+def remove(confirmed:bool=False,x_app_key:str=Depends(owned_key)):
     if not confirmed:
         fail("Confirmation requise.",409)
     with session(x_app_key,True) as (db,_,version):
         db.execute("DELETE FROM records")
         db.execute("DELETE FROM app")
     db_path(x_app_key).unlink(missing_ok=True)
+    owners.detach_app(x_app_key)
     return {"deleted":True}
 
 
@@ -447,8 +500,8 @@ class ExploreRequest(Strict):
     explain:bool=False
 
 
-@router.post("/explore")
-def explore_module(req:ExploreRequest,x_app_key:str=Header(...)):
+@router.post("/explore",dependencies=[Depends(remember_account)])
+def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
     from ..services.exploration import explore, interpret
     with session(x_app_key) as (db,spec,version):
         if req.version!=version:
@@ -488,5 +541,5 @@ def explore_module(req:ExploreRequest,x_app_key:str=Header(...)):
     except (ValueError,OverflowError):
         fail("Valeurs trop grandes pour un calcul fiable.")
     if req.explain:
-        return interpret(report)
+        return interpret(report,spec,m,points if personal(req.group) else ())
     return report

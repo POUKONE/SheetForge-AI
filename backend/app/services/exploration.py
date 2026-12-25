@@ -4,7 +4,9 @@ from statistics import median, quantiles, correlation, StatisticsError, fmean
 from math import isfinite, fsum
 from pydantic import BaseModel
 from ..agents.context_model import Local
+from ..agents.provider import AIRefusal, hosted
 from .dashboard import month_key
+from .writer import compose
 
 
 def fmt(n):
@@ -133,7 +135,25 @@ class Reading(BaseModel):
     question:int
 
 
-def interpret(report):
+def about_app(spec,m):
+    """Business memo saved with the application, in the shape used by the writer."""
+    if not spec or not spec.get("about"):
+        return None
+    return dict(description=spec["about"],sector="",watch=[],sheets={x["sheet"]:dict(role=x["title"],row=x["grain"]) for x in spec["modules"]},
+                columns={m["sheet"]:{f["name"]:dict(meaning=f.get("meaning",""),unit=f.get("unit","")) for f in m["fields"]}})
+
+
+def interpret(report,spec=None,m=None,points=()):
+    try:
+        remote=hosted()
+    except AIRefusal as exc:
+        return dict(selected=None,text=None,notice=str(exc),usage=dict(api_calls=0,total_tokens=0))
+    if remote:
+        facts=dict(calcul=report["label"],constats=report["facts"],verifications=report["questions"])
+        private={p[4] for p in points if len(p[4])>=3}-{"(vide)"}
+        text,_,ai=compose("Que faut-il retenir de cette analyse, et que dois-je vérifier en priorité ?",facts,about_app(spec,m),private,
+                          [dict(group=g["name"],result=g["value"]) for g in report["groups"] if g.get("value") is not None])
+        return dict(selected=None,text=text,notice=ai.diagnostic.get("message"),usage=ai.usage)
     ai=Local()
     result=ai.request(Reading,
         "Choisis par indices à partir de zéro le constat prioritaire, un second constat de contexte et la question de vérification la plus pertinente. Privilégie une variation et sa décomposition. Ne déduis pas de cause.",
@@ -142,4 +162,4 @@ def interpret(report):
     if result and all(0<=idx<len(report["facts"]) for idx in (result.priority,result.context)) and 0<=result.question<len(report["questions"]):
         selected=dict(facts=list(dict.fromkeys(report["facts"][idx] for idx in (result.priority,result.context))),
                       question=report["questions"][result.question])
-    return dict(selected=selected,usage=ai.usage)
+    return dict(selected=selected,text=None,notice=None,usage=ai.usage)

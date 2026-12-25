@@ -2,6 +2,8 @@ import sys
 sys.path.append('/usr/lib/python3/dist-packages')
 from backend.tests.test_workbook_brain import *
 from pathlib import Path
+from backend.app.api.auth import current_user
+app.dependency_overrides[current_user]=lambda:{"id":0,"email":"local"}
 class Run:
     query=BrainTests.query
     client=TestClient(app)

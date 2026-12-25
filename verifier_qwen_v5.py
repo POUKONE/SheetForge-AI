@@ -5,6 +5,7 @@ from uuid import uuid4
 import json
 import requests
 from openpyxl import Workbook
+from connexion_locale import sign_in
 
 
 def sample():
@@ -79,6 +80,7 @@ if __name__=="__main__":
     try:
         with requests.Session() as session:
             session.trust_env=False
+            sign_in(session)
             ok=run(session,"http://127.0.0.1:8000/api/agent")
         raise SystemExit(0 if ok else 1)
     except (requests.RequestException,RuntimeError,ValueError,KeyError) as err:

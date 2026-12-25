@@ -9,6 +9,7 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
   const [proposal,setProposal]=useState<Proposal>();
   const [draft,setDraft]=useState<Draft[]>([]);
   const [title,setTitle]=useState("");
+  const [about,setAbout]=useState("");
   const [active,setActive]=useState(0);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -19,15 +20,15 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
     try{
       if(!create){
         const p=await upload<Proposal>("/api/apps/generate",file,headerRow,{},120000);
-        setTitle(p.title);setActive(0);setApproved(false);setResult("");
-        setDraft(p.modules.map((m,i)=>({sheet:m.sheet,title:m.sheet,grain:m.grain,fields:m.fields.map(f=>f.name),
-          enabled:i===0,measure:m.measure,group:m.group,agg:m.measure?"mean":"count",editable:false})));
+        setTitle(p.title);setAbout(p.about);setActive(0);setApproved(false);setResult("");
+        setDraft(p.modules.map((m,i)=>({sheet:m.sheet,title:m.title||m.sheet,grain:m.grain,fields:m.fields.map(f=>f.name),
+          enabled:m.useful??i===0,measure:m.measure,group:m.group,agg:m.agg??(m.measure?"mean":"count"),editable:false})));
         setProposal(p);
       }else if(approved){
         const modules=draft.filter(m=>m.enabled).map(m=>({sheet:m.sheet,title:m.title.trim(),fields:m.fields,
           measure:m.agg==="count"?"":m.measure,group:m.group,agg:m.agg,editable:m.editable}));
         const a=await upload<{key:string}>("/api/apps/generate",file,headerRow,
-          {blueprint:JSON.stringify({title:title.trim(),modules,approved})},120000);
+          {blueprint:JSON.stringify({title:title.trim(),about:about.trim(),modules,approved})},120000);
         setResult("#/app/"+a.key);
       }
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
@@ -50,18 +51,20 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
       {!proposal&&<button className="primary" disabled={busy} onClick={()=>run(false)}>Préparer mon application <ArrowRight size={16}/></button>}</div>
     {!proposal&&<p>Choisis les données, les indicateurs et les droits de modification avant la création.</p>}
     {error&&<p role="alert">{error}</p>}
-    {busy&&<p role="status">Traitement local en cours…</p>}
-    {result?<><p>Copie SQLite enregistrée sur ce serveur. Conserve le lien privé dans tes favoris pour y revenir.</p>
+    {busy&&<p role="status">Je prépare ton application…</p>}
+    {result?<><p>Application enregistrée dans ton compte. Retrouve-la à tout moment dans « Mes applications ».</p>
       <a className="primary" href={result} target="_blank" rel="noopener noreferrer">Ouvrir {title} <ArrowRight size={16}/></a></>:
     proposal&&source&&current&&<fieldset disabled={busy}>
       <label>Nom de l’application<input maxLength={120} value={title} onChange={e=>{setTitle(e.target.value);setApproved(false)}}/></label>
+      {proposal.about&&<label>À quoi elle sert<textarea rows={4} maxLength={700} value={about} onChange={e=>{setAbout(e.target.value);setApproved(false)}}/></label>}
       <div className="sf-tabs">{draft.map((m,i)=><button key={m.sheet} aria-pressed={i===active} onClick={()=>setActive(i)}>{m.enabled&&<Check size={14}/>}{m.sheet}</button>)}</div>
       <label className="inline"><input type="checkbox" checked={current.enabled} onChange={e=>patch({enabled:e.target.checked})}/>Inclure cette feuille · {source.rows} lignes</label>
+      {source.role&&<p>{source.role}</p>}
       <p>{current.grain}</p>
       {current.enabled&&<>
       <label>Nom du module<input maxLength={72} value={current.title} onChange={e=>patch({title:e.target.value})}/></label>
       <h3>Champs à conserver</h3>
-      <div className="sf-choices">{source.fields.map(f=><label key={f.name} className="inline"><input type="checkbox" checked={current.fields.includes(f.name)}
+      <div className="sf-choices">{source.fields.map(f=><label key={f.name} className="inline" title={f.meaning||undefined}><input type="checkbox" checked={current.fields.includes(f.name)}
         onChange={e=>patch({fields:source.fields.filter(x=>x.name===f.name?e.target.checked:current.fields.includes(x.name)).map(x=>x.name)})}/>
         {f.name} {f.key&&<LockKeyhole size={13}/>} {f.formula&&(f.rule?" · règle":" · figé")}</label>)}</div>
       <div className="sf-options">
@@ -81,7 +84,7 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
       {chosen.map(d=><p key={d.sheet}>{d.title} · {d.fields.length} champs · {d.agg==="count"?"Nombre de fiches":(d.agg==="mean"?"Moyenne de ":"Somme de ")+d.measure} · {d.editable?"modifiable":"lecture seule"}</p>)}
       {links?.map(l=><p key={l.label}>{l.label}</p>)}
       {!!frozen.length&&<p role="alert">Calculs figés dans {frozen.map(d=>d.sheet).join(", ")}. Retire ces champs ou désactive les modifications pour ces modules.</p>}
-      <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Le lien privé donne accès à toutes les données sélectionnées.</p>
+      <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Seul ton compte pourra ouvrir l’application.</p>
       <label className="inline"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>J’ai vérifié les champs, les indicateurs, les règles et les accès.</label>
       <div className="sf-row"><button onClick={()=>setProposal(undefined)}>Fermer</button>
       <button className="primary" onClick={()=>run(true)} disabled={!approved||!title.trim()||!chosen.length||invalid}>Créer l’application <ArrowRight size={16}/></button></div>

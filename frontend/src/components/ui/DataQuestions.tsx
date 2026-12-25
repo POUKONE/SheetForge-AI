@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Send, RotateCcw, LoaderCircle } from "lucide-react";
 import type { SheetProfile } from "../../types/workbook";
 import { upload } from "../../services/api";
+import { inspect, type Business } from "../../services/discovery";
+import { aiLabel, privacyNotice, useAI } from "../../hooks/useAI";
 
 type Answer = {
+  text?: string;
+  questions?: string[];
   commentary?: string[];
   baseline_filter?: {column:string;comparison:string;value:string|number};
   ai_notice?: string;
@@ -36,35 +40,22 @@ type Turn = {question: string; answer?: Answer; error?: string};
 const numbers = new Intl.NumberFormat("fr-FR", {maximumSignificantDigits: 12});
 const fmt = (n: number | null) => n === null ? "indisponible" : numbers.format(n);
 
-function ResponseBubble({data}: {data: Answer}) {
-  if (data.overview) return <>
-    <p className="font-semibold">{data.worksheet}</p>
-    <ul className="mt-2 list-disc space-y-2 pl-4">{data.overview.map((line,i) => <li key={i}>{line}</li>)}</ul>
-    {data.study&&<details className="mt-2 text-xs"><summary>Vérifier le plan et les filtres</summary>
-      <pre className="whitespace-pre-wrap">{JSON.stringify(data.study,null,2)}</pre></details>}
-    {data.requires_human_review&&<p className="font-semibold">Décision humaine requise. Aucune modification appliquée.</p>}
-    <p className="mt-2 text-xs text-muted">{data.usage.api_calls ? "Aucune donnée modifiée" : "Lecture locale · Aucun nouvel appel IA"}</p>
-  </>;
-  const {plan, rows, matched, groups} = data;
-  const filter = plan.filter_column
-    ? " pour " + plan.filter_column + " " + plan.comparison + " " + plan.value : "";
-  const column = "« " + plan.column + " »";
-  const labels: Record<string,string> = {
-    sum: "La somme de " + column, avg: "La moyenne de " + column,
-    min: "Le minimum de " + column, max: "Le maximum de " + column,
-    distinct: "Le nombre de valeurs distinctes dans " + column,
-    missing: "Le nombre de valeurs absentes dans " + column, count: "Le nombre de lignes"
-  };
+/** The written answer first, then the verified figures it relies on. */
+function Reply({data}: {data: Answer}) {
+  const grouped = !data.overview && data.plan.group_by;
   return <>
-    {data.commentary&&<section className="mb-3 rounded-xl bg-emerald-50 p-3 text-emerald-950">
-      <strong>{data.reading_origin}</strong>
-      {data.ai_notice&&<p className="mt-1 text-xs">{data.ai_notice}</p>}
-      {data.commentary.map((line,i)=><p key={i} className="mt-1">{line}</p>)}
-    </section>}
-    <p className="mb-2 break-words text-xs font-medium text-muted">{data.label}</p>
-    {data.insight && <p className="mb-3 leading-relaxed">{data.insight}</p>}
-    {plan.group_by ? <>
+    <div className="space-y-3 leading-relaxed">{data.text!.split(/\n+/).map((p,i) => <p key={i}>{p}</p>)}</div>
+    {data.kind !== "talk" && <>
+      {grouped && <Groups data={data}/>}
+      {!data.overview && !grouped && <p className="mt-3 text-sm text-muted">{data.label} · <strong className="text-primary">{fmt(data.rows[0].result)}</strong></p>}
+      <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer">Voir les chiffres vérifiés et le calcul</summary>
+        <div className="mt-2"><ResponseBubble data={data}/></div></details>
+    </>}
+  </>;
+}
 
+function Groups({data: {plan, rows, groups}}: {data: Answer}) {
+  return <>
       <div className="my-3 max-h-64 overflow-auto rounded-lg border border-border">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-gray-100"><tr>
@@ -77,7 +68,36 @@ function ResponseBubble({data}: {data: Answer}) {
         </table>
       </div>
       {rows.length < groups && <p>{rows.length} groupes affichés sur {groups}.</p>}
-    </> : data.status_count ? null : <>
+  </>;
+}
+
+function ResponseBubble({data}: {data: Answer}) {
+  if (data.overview) return <>
+    <p className="font-semibold">{data.worksheet}</p>
+    <ul className="mt-2 list-disc space-y-2 pl-4">{data.overview.map((line,i) => <li key={i}>{line}</li>)}</ul>
+    {data.study&&<details className="mt-2 text-xs"><summary>Vérifier le plan et les filtres</summary>
+      <pre className="whitespace-pre-wrap">{JSON.stringify(data.study,null,2)}</pre></details>}
+    {data.requires_human_review&&<p className="font-semibold">Décision humaine requise. Aucune modification appliquée.</p>}
+    <p className="mt-2 text-xs text-muted">{data.usage.api_calls ? "Aucune donnée modifiée" : "Lecture locale · Aucun nouvel appel IA"}</p>
+  </>;
+  const {plan, rows, matched} = data;
+  const filter = plan.filter_column
+    ? " pour " + plan.filter_column + " " + plan.comparison + " " + plan.value : "";
+  const column = "« " + plan.column + " »";
+  const labels: Record<string,string> = {
+    sum: "La somme de " + column, avg: "La moyenne de " + column,
+    min: "Le minimum de " + column, max: "Le maximum de " + column,
+    distinct: "Le nombre de valeurs distinctes dans " + column,
+    missing: "Le nombre de valeurs absentes dans " + column, count: "Le nombre de lignes"
+  };
+  return <>
+    {data.commentary&&<section className="mb-3 rounded-xl bg-emerald-50 p-3 text-emerald-950">
+      <strong>{data.reading_origin}</strong>
+      {data.commentary.map((line,i)=><p key={i} className="mt-1">{line}</p>)}
+    </section>}
+    <p className="mb-2 break-words text-xs font-medium text-muted">{data.label}</p>
+    {data.insight && <p className="mb-3 leading-relaxed">{data.insight}</p>}
+    {plan.group_by ? <Groups data={data}/> : data.status_count ? null : <>
       <p>{labels[plan.operation]}{filter} est {rows[0].result === null ? "" : "de "}
         <strong className="text-primary">{fmt(rows[0].result)}</strong>.</p>
       {rows[0].missing > 0 && plan.operation !== "missing" &&
@@ -98,10 +118,20 @@ function Conversation({file, sheets, headerRow}: Props) {
   const [input,setInput] = useState("");
   const [mode,setMode] = useState<"auto"|"qwen">("auto");
   const [busy,setBusy] = useState(false);
+  const ai = useAI(busy);
   const log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [business,setBusiness] = useState<Business|null>(null);
+  const remote = !!ai?.hosted;
+  useEffect(() => {
+    if (!remote) return;
+    let live = true;
+    // The reading is optional here: questions work without it.
+    inspect(file,headerRow).then(p => {if (live) setBusiness(p.business)}).catch(() => {});
+    return () => {live = false};
+  }, [file, headerRow, remote]);
   const history = [...turns].reverse();
-  const focused = history.find(t => t.answer && t.answer.kind !== "clarify")?.answer;
+  const focused = history.find(t => t.answer && !["clarify","talk","meaning"].includes(t.answer.kind ?? ""))?.answer;
   const last = focused?.plan ? focused : undefined;
   const previous = last?.study || last?.additional || last?.focus ? undefined : last;
   useEffect(() => {
@@ -153,10 +183,14 @@ function Conversation({file, sheets, headerRow}: Props) {
     if(previous.plan.filters?.some(c=>c.column.startsWith("Mois · "))) prompts.unshift("Tous les mois");
     if(previous.plan.filters?.length) prompts.push("Sans filtre");
   }
+  // Follow-ups written for the last answer, or first ideas drawn from the workbook.
+  const written = turns.length ? turns[turns.length-1].answer?.questions : business?.questions;
+  if (written?.length) prompts.unshift(...written);
   return <>
     <div role="log" aria-label="Échanges avec SheetForge" aria-live="polite" ref={log}
       className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 p-4">
       <div className="w-fit max-w-[94%] rounded-2xl rounded-tl-sm border border-border bg-white p-4">
+        {business && <p className="mb-3 leading-relaxed">J’ai lu ton classeur. {business.description}</p>}
         <p>Je recherche dans <strong>{sheets.length === 1 ? "la feuille du classeur" : "les "+sheets.length+" feuilles"}</strong>. Après un calcul, tu peux préciser un autre groupe ou une autre période. « Explique ce résultat » détaille le calcul.</p>
         <details className="mt-2 text-sm text-muted"><summary className="cursor-pointer">Feuilles et colonnes</summary>
           {sheets.map(s => <div key={s.sheet_name} className="mt-2">
@@ -171,15 +205,16 @@ function Conversation({file, sheets, headerRow}: Props) {
         </p>
         <div className="w-fit max-w-[96%] break-words rounded-2xl rounded-tl-sm border border-border bg-white p-4">
           {turn.answer ? <>
-            {turn.answer.usage.model && turn.answer.usage.api_calls > 0 && <p className="mb-3 text-xs font-medium text-primary">
-              {turn.answer.usage.model} · {turn.answer.usage.api_calls} appel(s) · {turn.answer.usage.total_tokens ?? "?"} tokens
-              {turn.answer.usage.duration_ms !== undefined && " · " + (turn.answer.usage.duration_ms/1000).toFixed(1) + " s"}
-            </p>}
-            <ResponseBubble data={turn.answer}/>
+            {turn.answer.text ? <Reply data={turn.answer}/> : <ResponseBubble data={turn.answer}/>}
+            {turn.answer.ai_notice && <p className="mt-2 text-xs text-muted">{turn.answer.ai_notice}</p>}
             {turn.answer.additional?.map((extra,i) => <div key={i} className="mt-4 border-t border-border pt-3"><ResponseBubble data={extra}/></div>)}
             {turn.answer.choices?.map(choice => <button key={choice} type="button" disabled={busy}
               onClick={() => send(choice)}
               className="mt-2 block w-full rounded-lg border border-border p-3 text-left text-sm font-medium text-primary hover:bg-gray-50 disabled:opacity-50">{choice}</button>)}
+            {turn.answer.usage.model && turn.answer.usage.api_calls > 0 && <p className="mt-3 text-xs text-muted">
+              {turn.answer.usage.model} · {turn.answer.usage.api_calls} appel(s) · {turn.answer.usage.total_tokens ?? "?"} tokens
+              {turn.answer.usage.duration_ms !== undefined && " · " + (turn.answer.usage.duration_ms/1000).toFixed(1) + " s"}
+            </p>}
           </> : turn.error ?
             <><p role="alert">{turn.error}</p>
               <button type="button" className="mt-2 text-sm font-semibold text-primary" disabled={busy}
@@ -195,10 +230,11 @@ function Conversation({file, sheets, headerRow}: Props) {
             onChange={e=>setMode(e.target.value==="qwen"?"qwen":"auto")}
             className="ml-2 rounded-lg border border-border bg-white px-2 py-1">
             <option value="auto">Auto</option>
-            <option value="qwen">Qwen local</option>
+            <option value="qwen">{ai ? aiLabel(ai) : "IA"}</option>
           </select>
         </label>
-        <span className="text-muted">{mode==="auto"?"Qwen si nécessaire":"Priorité au modèle local"}</span>
+        <span className="text-muted">{mode==="auto"?(ai?ai.name:"IA")+" si nécessaire":"Priorité à "+aiLabel(ai)}</span>
+        {ai?.hosted && ai.limit !== null && <span className="ml-auto text-muted">{ai.full ? "IA au complet pour aujourd’hui" : ai.used + " / " + ai.limit + " appels IA aujourd’hui"}</span>}
       </div>
       {previous&&<div className="mb-2 break-words rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
         <b>Contexte · {previous.worksheet}</b><br/>{previous.label}
@@ -220,7 +256,7 @@ function Conversation({file, sheets, headerRow}: Props) {
         <button disabled={busy || !input.trim()} aria-label="Envoyer" type="submit"
           className="rounded-xl bg-primary p-3 text-white disabled:opacity-40"><Send size={20}/></button>
       </form>
-    <p className="mt-2 text-xs text-muted">Lecture seule · Les références renvoient aux lignes Excel.</p>
+    <p className="mt-2 text-xs text-muted">Lecture seule · Les références renvoient aux lignes Excel. {privacyNotice(ai)}</p>
     </div>
   </>;
 }

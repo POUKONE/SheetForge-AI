@@ -3,6 +3,7 @@ import re
 from .intents import intent
 from .vocabulary import forms, variants
 from .dialogue import norm, number, explain
+from .dashboard import derive
 from .query_engine import Condition, Plan, run_query
 
 ZERO={"api_calls":0,"total_tokens":0}
@@ -96,7 +97,8 @@ def match(sheets,selected,question):
         fields=[]
         filters=[]
         groups=[]
-        remote={c:sheets[other] for other,k in f.attrs['links'] for c in sheets[other] if c not in f}
+        remote={c:sheets[other] for other in [x[0] for x in [*f.attrs['links'],*f.attrs.get('aliases',[])]] if other in sheets
+                for c in sheets[other] if c not in f}
         for c in [*f.columns,*remote]:
             key=tokens(c)
             names=forms(key)
@@ -184,18 +186,32 @@ def execute(sheets,name,plan,usage):
     frame=sheets[name]
     sources=[name]
     used={plan.column,plan.group_by,plan.filter_column,*[x.column for x in plan.filters]}-{None}
-    for c in sorted(used-set(frame.columns)):
-        links=[(n,k) for n,k in frame.attrs['links'] if c in sheets[n]]
+    computed={c:d for c in used if (d:=derive(frame,c))}
+    needed=(used-set(computed))|{base for base,_ in computed.values()}
+    for c in sorted(needed-set(frame.columns)):
+        # Verified links, including those whose key has another name in the parent sheet.
+        links=[(n,k,k) for n,k in frame.attrs['links'] if c in sheets[n]]
+        links+=[x for x in frame.attrs.get('aliases',[]) if x[0] in sheets and c in sheets[x[0]]]
         if len(links)!=1 or c==plan.column:
             raise ValueError(f"Je ne peux pas rattacher {c} à {name} sans ambiguïté.")
-        n,k=links[0]
+        n,k,target=links[0]
         frame=frame.copy()
-        frame[c]=frame[k].map(dict(zip(sheets[n][k],sheets[n][c]))).astype(object)
+        frame[c]=frame[k].map(dict(zip(sheets[n][target],sheets[n][c]))).astype(object)
         sources.append(f"{n} via {k}")
+    skipped=[]
+    for c,(base,read) in sorted(computed.items()):
+        frame=frame.copy(deep=False)
+        keys=frame[base].map(read).astype(object)
+        frame[c]=keys.where(keys.notna(),None)
+        sources.append(f"{c.split(' · ')[0]} extrait de {base}")
+        if n:=int(frame[c].isna().sum()):
+            skipped.append(f"{n} ligne{'s' if n>1 else ''} sans date lisible dans {base}, hors du calcul.")
     if plan.operation=='rate':
-        if len(plan.filters)!=1 or plan.filters[0].comparison!='=' or plan.filter_column or plan.compare_values:
+        scope=[x for x in plan.filters if x.column in computed]
+        targets=[x for x in plan.filters if x.column not in computed]
+        if len(targets)!=1 or targets[0].comparison!='=' or plan.filter_column or plan.compare_values:
             raise ValueError("Indique un seul statut à mesurer pour ce taux.")
-        target=plan.filters[0]
+        target=targets[0]
         if target.value not in frame[target.column].values or any(str(x).startswith('=') for x in frame[target.column]):
             raise ValueError('Catégorie absente ou non calculée.')
         col='__share__'
@@ -203,8 +219,8 @@ def execute(sheets,name,plan,usage):
             col+='_'
         frame=frame.copy()
         frame[col]=(frame[target.column]==target.value).astype(float)*100
-        result=run_query(frame,plan.model_copy(update=dict(operation='avg',column=col,filters=[])))
-        result['label']=f"Part de {target.column} = {target.value} (%) sur toutes les lignes"
+        result=run_query(frame,plan.model_copy(update=dict(operation='avg',column=col,filters=scope)))
+        result['label']=f"Part de {target.column} = {target.value} (%) sur "+(" et ".join(f"{x.column} = {x.value}" for x in scope) or "toutes les lignes")
         r=result['rows'][0]
         msg=(f"{r['group']} · " if plan.group_by else '')+f"{number(r['result'])} % ({round(r['result']*r['rows']/100)} sur {r['rows']})."
         result['status_count']=True
@@ -214,6 +230,9 @@ def execute(sheets,name,plan,usage):
         if not plan.group_by and plan.operation=='count':
             msg=f"{result['matched']} lignes sur {len(frame)} dans « {name} » ({number(100*result['matched']/len(frame))} %)." 
             result['status_count']=True
+    if skipped:
+        sources.extend(skipped)
+        msg=" ".join([msg,*skipped]).strip()
     for c,n in frame.attrs.get('fallback',{}).items():
         warning=f"Sur la feuille complète, {c} inclut {n} zéros faute de valeurs numériques."
         sources.append(warning)

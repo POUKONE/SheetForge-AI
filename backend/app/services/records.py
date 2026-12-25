@@ -6,6 +6,8 @@ from statistics import mean
 from .dialogue import norm, number
 from .semantic import tokens, has, ZERO, match
 from .query_engine import Plan
+from .measures import warning
+from .periods import notice as period_notice
 
 IDENTITY = {"matricule","identifiant","id","code","reference","ref","commande","numero","dossier","facture","ticket","sku"}
 NAMES = {"nom","prenom","nom complet","raison sociale","client","entreprise","produit","machine","projet","societe","fournisseur","name","customer","employe","patient","site","article","libelle"}
@@ -22,6 +24,16 @@ def identity(c):
 
 def safe(c):
     return not PRIVATE.search(tokens(c))
+
+
+PERSONAL=re.compile(r"\b(nom|prenom|name|patient|client|customer|employe|salarie|eleve|etudiant|personne|contact|mobile|birth|naissance|commentaire|texte|description|note libre|matricule|responsable|manager|vendeur|commercial|conducteur|chauffeur|medecin|technicien|agent|interlocuteur|signataire|auteur|collaborateur|utilisateur|user|beneficiaire|titulaire|locataire|proprietaire|gerant|directeur)\b")
+THING=re.compile(r"\b(produit|site|article|machine|projet|service|ville|magasin|feuille|departement|region|categorie|matiere|cours|equipement|product|type|segment)\b")
+
+
+def personal(c):
+    """Column that may name or describe a person, judged by its title. Its values are never sent to a hosted model."""
+    k=tokens(re.sub(r"(?<=[a-zà-ÿ])(?=[A-Z])"," ",str(c)))
+    return not safe(c) or bool(PERSONAL.search(k)) and not THING.search(k)
 
 
 def numeric(v):
@@ -358,7 +370,14 @@ def lookup(sheets,selected,question,focus_json=None):
     if re.fullmatch(r"(?:peux.tu |fais |donne.moi )?(?:analyse|explore|decris|explique|presente|comprends|diagnostic de|quelles sont les entites de) (?:moi |tout )?(?:mon |ce |le |les |du |cet )?(?:classeur|dataset|fichier|tableur|entreprise|jeu de donnees|donnees|business)(?: excel| en detail| en profondeur)?",s) or s in ("quelles sont les entites","quels sont les liens entre les feuilles","de quoi parle ce fichier"):
         return explore(sheets)
     if re.search(r"anomalie|incoherence|qualite des donnees|point[s]? de vigilance|valeurs? aberrantes?",s) and not re.search(r"\b(ses|sa|son|chez)\b|\w+-\d+",s):
-        return diagnostic(sheets)
+        a=diagnostic(sheets)
+        notice=warning(question,sheets)
+        if notice:
+            a["overview"].insert(0,notice+" Voici les contrôles généraux.")
+        limits=period_notice(question)
+        if limits:
+            a["overview"].insert(0,limits)
+        return a
     line=re.fullmatch(r"fiche ligne (\d{1,7}) de (.+)",s)
     if line:
         names=[n for n in sheets if norm(n)==line[2]]

@@ -10,6 +10,8 @@ from .dialogue import norm,number
 from .semantic import has,tokens
 from .vocabulary import forms
 from .records import brief,WRITE
+from .measures import MissingMeasure,check_study
+from .periods import parse as read_periods,shown
 
 
 class Study(Strict):
@@ -154,7 +156,7 @@ def differences(plan,guess):
     return [k for k in keys if getattr(guess,k)!=getattr(plan,k)]
 
 
-def metric_plan(question,report,previous,preferred,ai,use_ai):
+def metric_plan(question,report,previous,preferred,ai,use_ai,sheets=None):
     text=tokens(question)
     options=describe(report)
     follow=previous is not None and re.match(r"^(et |pour |par |meme |plutot |explique |pourquoi )",norm(question))
@@ -171,6 +173,9 @@ def metric_plan(question,report,previous,preferred,ai,use_ai):
     summary=report.get("context",{})
     prompt["workbook_purpose"]=summary.get("model_title") or summary.get("title")
     prompt["links"]=[x["label"] for x in report["links"] if x["status"]=="verified"][:12]
+    about={n:f.attrs["business"] for n,f in (sheets or {}).items() if "business" in f.attrs}
+    if about:
+        prompt["business"]={n:dict(role=b["role"],one_row=b["row"],meanings=b["meanings"]) for n,b in about.items()}
     guess=propose(ai,options,prompt) if use_ai else None
     if not kind:
         if not guess or guess.operation in ("scenario","clarify"):
@@ -253,6 +258,9 @@ def metric_plan(question,report,previous,preferred,ai,use_ai):
         if len(dates)!=1:
             raise ValueError("Indique une seule colonne de dates. "+", ".join(dates))
         dt=dates[0]
+    # A measure taken from the model or by default must still be the one requested.
+    if sheets and (len(explicit[n])<2 if kind=="correlation" else not explicit[n]) and not (old and old.sheet==n and old.measure==m):
+        check_study(question,sheets,n,ms if kind=="correlation" else [m],[c for c in (g,dt) if c])
     if valid and not avg and guess.aggregate=="mean" and not re.search(r"somme|total",text) and not old and kind in ("compare","trend"):
         avg=True
     p=Study(operation=kind,sheet=n,measure=m,group=g,time=dt,other=ms[1] if kind=="correlation" else "",
@@ -273,13 +281,14 @@ def filter_rows(sheets,p,report,question,guess):
     dims=dimensions(report,p.sheet)
     sources=[]
     text=tokens(question)
-    if p.operation not in ("trend","contributions") and (re.search(r"\b\d{4}-\d{2}\b",question) or any(has(text,v) for v in MONTHS)):
-        raise ValueError("Ce calcul ne filtre pas encore un mois isolé. Utilise une tendance mensuelle pour analyser les périodes.")
+    if p.operation not in ("trend","contributions") and any(read_periods(question)):
+        raise ValueError("Ce calcul ne filtre pas encore une période isolée. Utilise une tendance mensuelle pour analyser les périodes.")
     if re.search(r"\b(hors|sauf|depuis|exclure|avant|apres|trimestre|semaine|hier|annee|forecast)\b",text):
         raise ValueError("Ce filtre est ambigu. Précise une catégorie ou deux mois au format AAAA-MM.")
     if p.operation!="scenario" and re.search(r"[<>]|\b(plus de|moins de|superieur|inferieur)\b",norm(question)):
         raise ValueError("Pour un seuil, utilise une simulation avec un opérateur explicite.")
     found={}
+    picked=None
     for c,link in dims.items():
         if link:
             parent=sheets[link["parent"]]
@@ -293,6 +302,10 @@ def filter_rows(sheets,p,report,question,guess):
               and tokens(v) not in ("sur","les","est","par","des","une","avec","pour","entre","total","moyenne")
               and has(text,tokens(v)) and not has(tokens(c),tokens(v))]
         if len(hits)>1:
+            # « Compare le Nord et le Sud » names the groups instead of the column.
+            if p.operation=="compare" and not picked and (p.group==c or not has(text,tokens(p.group))):
+                picked=c,hits
+                continue
             raise ValueError("Plusieurs valeurs pour "+c+". Demande une comparaison par "+c+" ou un filtre unique.")
         if hits:
             found[c]=hits[0]
@@ -307,7 +320,7 @@ def filter_rows(sheets,p,report,question,guess):
         raise ValueError("Une valeur appartient à plusieurs colonnes. Précise la dimension.")
     if guess and guess.sheet==p.sheet and guess.operation==p.operation and guess.measure==p.measure:
         for c,v in guess.where.items():
-            if c in dims and has(text,tokens(v)) and len(tokens(v))>=2:
+            if c in dims and not (picked and c==picked[0]) and has(text,tokens(v)) and len(tokens(v))>=2:
                 found[c]=v
     p.where.update(found)
     if len(p.where)>4 or (" sans " in " "+text+" " and "sans filtre" not in text):
@@ -321,6 +334,12 @@ def filter_rows(sheets,p,report,question,guess):
             sources.append(dims[c]["label"])
         frame=frame.loc[frame[c].map(lambda x:norm(x)==norm(v))]
         sources.append(f"{c} = {v}")
+    if picked:
+        p.group,kept=picked
+        frame=frame.loc[frame[p.group].isin(kept)]
+        if dims[p.group]:
+            sources.append(dims[p.group]["label"])
+        sources.append(p.group+" · "+", ".join(kept))
     if frame.empty:
         raise ValueError("Aucune ligne ne correspond aux filtres.")
     return frame,list(dict.fromkeys(sources))
@@ -384,10 +403,13 @@ def calculate(f,p,q,previous):
         dates=sorted(periods.unique())
         if "" in dates or len(dates)<2:
             raise ValueError("Deux mois distincts avec des dates lisibles sont nécessaires.")
-        named=[i for i,v in enumerate(MONTHS,1) if has(tokens(q),v)]
-        selected=re.findall(r"\b\d{4}-\d{2}\b",q)
-        selected.extend(v for v in dates if int(v[-2:]) in named)
-        if named or selected or re.search(r"\b\d{4}\b",q):
+        named,_=read_periods(q)
+        selected=[]
+        for wanted in named:
+            if wanted.month:
+                months=[v for v in dates if int(v[-2:])==wanted.month and wanted.year in (None,int(v[:4]))]
+                selected.extend(months or [shown(wanted)])
+        if named or re.search(r"\b\d{4}\b",q):
             if len(set(selected))!=2 or not set(selected)<=set(dates):
                 raise ValueError("Précise deux mois disponibles · "+", ".join(dates[-12:]))
             left,right=sorted(selected)
@@ -426,20 +448,21 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
         if previous and not re.match(r"^(et |pour |par |meme |plutot |explique |pourquoi )",norm(q)):
             previous=None
         old=Study.model_validate(previous["plan"]) if previous else None
-        p,guess,prompt=metric_plan(q,report,old,preferred,ai,use_ai)
+        p,guess,prompt=metric_plan(q,report,old,preferred,ai,use_ai,sheets)
         f,sources=filter_rows(sheets,p,report,q,guess)
         lines,notes,months=calculate(f,p,q,previous)
         attempts=[]
         if guess:
             mismatch=differences(p,guess)
             attempts.append({"proposal":guess.model_dump(),"differences":mismatch})
-            if mismatch and guess.operation!="clarify":
+            if mismatch and guess.operation!="clarify" and ai.name=="Qwen":
                 revised=propose(ai,prompt["workbook"],prompt,mismatch)
                 if revised:
                     guess=revised
                     attempts.append({"proposal":guess.model_dump(),"differences":differences(p,guess)})
         explanation=None
-        if use_ai and guess:
+        # A hosted model writes the whole reply afterwards, see writer.speak.
+        if use_ai and guess and ai.name=="Qwen":
             explanation=ai.request(Commentary,
                 "Interprète les observations vérifiées. Sélectionne par index à partir de zéro la conclusion "
                 "puis ses preuves. Propose uniquement une question de vérification, sans chiffre, action, affirmation ni causalité.",
@@ -451,19 +474,19 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
             lines=[lines[i] for i in indices if 0<=i<len(lines)]
             check=explanation.check.strip()
             if re.fullmatch(r"(?:Les |La |Le |Est-ce |Y a-t-il |Quels? |Quelles? |Avez-vous |Peut-on )[^\d<>?!:;\n]+\?",check):
-                notes.append("À vérifier avec Qwen · "+check)
+                notes.append(f"À vérifier avec {ai.name} · "+check)
         a=brief("Analyse · "+p.sheet,lines+notes+sources)
         concordant=not differences(p,guess)
         a["study"]={"plan":p.model_dump(),"months":months,
                     "interpreted":accepted,
-                    "origin":"Qwen + validation Python" if concordant else "Python",
+                    "origin":ai.name+" + validation Python" if concordant else "Python",
                     "model_plan":guess.model_dump() if guess else None}
         a["diagnostic"]={"attempts":attempts,"calls":ai.trace,
                          "interpretation":"observations sélectionnées" if accepted else
                          "indice hors limites" if explanation else "réponse absente ou invalide"}
         a["requires_human_review"]=p.operation=="scenario"
     except (ValueError,TypeError,KeyError,IndexError,ArithmeticError) as exc:
-        reason=str(exc) if type(exc) is ValueError and len(str(exc))<340 else "Quelle feuille, mesure et dimension veux-tu comparer ?"
+        reason=str(exc) if isinstance(exc,MissingMeasure) or type(exc) is ValueError and len(str(exc))<340 else "Quelle feuille, mesure et dimension veux-tu comparer ?"
         a=brief("Précisons l’analyse",[reason],kind="clarify")
     if ai.issue:
         a["overview"].append(ai.issue)
