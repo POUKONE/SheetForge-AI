@@ -12,11 +12,12 @@ from types import SimpleNamespace
 
 import requests
 
-from ..services.owners import calls_today, give_back, take_call
+from ..services.owners import all_calls_today, calls_today, give_back, take_call
 
 GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 GEMINI_MODEL="gemini-3.5-flash-lite"
 DAILY_LIMIT=50
+TOTAL_LIMIT=200
 # Set for each request by auth.remember_account.
 account=ContextVar("sheetforge_account",default=None)
 
@@ -53,11 +54,21 @@ def model_name(local):
     return os.environ.get("GEMINI_MODEL","").strip() or GEMINI_MODEL
 
 
-def daily_limit():
+def setting(name,default):
     try:
-        return max(0,int(os.environ.get("SHEETFORGE_AI_DAILY_LIMIT","")))
+        return max(0,int(os.environ.get(name,"")))
     except ValueError:
-        return DAILY_LIMIT
+        return default
+
+
+def daily_limit():
+    """Calls per account and per day."""
+    return setting("SHEETFORGE_AI_DAILY_LIMIT",DAILY_LIMIT)
+
+
+def total_limit():
+    """Calls per day for all accounts together. It bounds the bill whatever the number of accounts."""
+    return setting("SHEETFORGE_AI_TOTAL_LIMIT",TOTAL_LIMIT)
 
 
 def gemini_key():
@@ -70,8 +81,9 @@ def gemini_key():
 def status(user_id,local):
     """What the interface shows: where questions go, and what is left today."""
     if not hosted():
-        return dict(name="Qwen",model=local,hosted=False,limit=None,used=None)
-    return dict(name="Gemini",model=model_name(local),hosted=True,limit=daily_limit(),used=calls_today(user_id))
+        return dict(name="Qwen",model=local,hosted=False,limit=None,used=None,full=False)
+    return dict(name="Gemini",model=model_name(local),hosted=True,limit=daily_limit(),used=calls_today(user_id),
+                full=all_calls_today()>=total_limit())
 
 
 # --- Schemas: hosted APIs need closed objects with every property required ---
@@ -159,7 +171,9 @@ def ask_gemini(payload,timeout):
     if user is None:
         raise AIRefusal("config","Compte non identifié. L’appel à Gemini est refusé.")
     limit=daily_limit()
-    day=take_call(user,limit)
+    day=take_call(user,limit,total_limit())
+    if not day and calls_today(user)<limit:
+        raise AIRefusal("quota","L’IA a atteint sa limite du jour pour l’ensemble des utilisateurs. Les calculs directs restent disponibles. Réessaie demain.")
     if not day:
         raise AIRefusal("quota",f"Tu as utilisé tes {limit} appels IA du jour. Les calculs directs restent disponibles. Réessaie demain.")
     # Reading a whole workbook takes longer than a question.

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { authHeader } from "../account/supabase";
 import { base } from "../services/api";
 
-export type AIStatus = {name: string; model: string; hosted: boolean; limit: number | null; used: number | null};
+export type AIStatus = {name: string; model: string; hosted: boolean; limit: number | null; used: number | null; full: boolean};
 
 /** Which model the server uses. Change `refresh` after a question to update the calls left. */
 export function useAI(refresh: unknown = 0) {

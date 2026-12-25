@@ -52,16 +52,18 @@ def today():
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def take_call(user_id,limit):
-    """Reserve one call before making it. Return its day, or None when the quota is used."""
-    if limit<1:
+def take_call(user_id,limit,total):
+    """Reserve one call before making it. Return its day, or None when the account
+    has used its limit or all accounts together have used the total."""
+    if limit<1 or total<1:
         return None
     day=today()
     with store() as db:
         db.execute("DELETE FROM ai_calls WHERE day<?",(day,))
         # One statement, so simultaneous requests cannot go over the limit.
-        taken=db.execute("INSERT INTO ai_calls VALUES (?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?",
-                         (str(user_id),day,limit)).rowcount
+        taken=db.execute("INSERT INTO ai_calls SELECT ?,?,1 WHERE (SELECT COALESCE(SUM(calls),0) FROM ai_calls WHERE day=?)<? "
+                         "ON CONFLICT(user_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?",
+                         (str(user_id),day,day,total,limit)).rowcount
     return day if taken==1 else None
 
 
@@ -74,3 +76,8 @@ def calls_today(user_id):
     with store() as db:
         found=db.execute("SELECT calls FROM ai_calls WHERE user_id=? AND day=?",(str(user_id),today())).fetchone()
     return found[0] if found else 0
+
+
+def all_calls_today():
+    with store() as db:
+        return db.execute("SELECT COALESCE(SUM(calls),0) FROM ai_calls WHERE day=?",(today(),)).fetchone()[0]

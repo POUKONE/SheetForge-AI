@@ -61,7 +61,7 @@ class Provider(TestCase):
         isolate_accounts(self)
         business.forget()
         discovery._cache.clear()
-        self.env(SHEETFORGE_AI="gemini",GEMINI_API_KEY=KEY,GEMINI_MODEL="",SHEETFORGE_AI_DAILY_LIMIT="30")
+        self.env(SHEETFORGE_AI="gemini",GEMINI_API_KEY=KEY,GEMINI_MODEL="",SHEETFORGE_AI_DAILY_LIMIT="30",SHEETFORGE_AI_TOTAL_LIMIT="")
         self.client=TestClient(app)
         sign_in(self.client)
         self.raw=DEMO.read_bytes()
@@ -92,7 +92,7 @@ class Provider(TestCase):
         # Neither the key nor the account goes in the address or in the body.
         self.assertNotIn(KEY,url+json.dumps(call["json"]))
         self.assertNotIn("fondateur",json.dumps(call["json"]))
-        self.assertEqual(self.left(),dict(name="Gemini",model="gemini-3.5-flash-lite",hosted=True,limit=30,used=3))
+        self.assertEqual(self.left(),dict(name="Gemini",model="gemini-3.5-flash-lite",hosted=True,limit=30,used=3,full=False))
 
     def test_absent_measure_and_month(self):
         with patch("requests.post",side_effect=brain()):
@@ -110,6 +110,28 @@ class Provider(TestCase):
                 self.assertNotIn("googleapis",post.call_args.args[0])
                 self.assertEqual((self.left()["name"],self.left()["limit"]),("Qwen",None))
         self.assertEqual(self.left()["used"],0)
+
+    def test_total_limit(self):
+        with ThreadPoolExecutor(8) as pool:
+            taken=list(pool.map(lambda i:owners.take_call(f"compte{i%4}",5,7),range(40)))
+        self.assertEqual(len([x for x in taken if x]),7)
+        self.assertEqual(owners.all_calls_today(),7)
+        # A refused call frees a place for any account, including a new one.
+        owners.give_back("compte"+str(next(i%4 for i,x in enumerate(taken) if x)),owners.today())
+        self.assertTrue(owners.take_call("nouveau",5,7))
+        self.assertIsNone(owners.take_call("encore",5,7))
+        with patch.dict(os.environ,{"SHEETFORGE_AI_TOTAL_LIMIT":"7"}),patch("requests.post") as post:
+            answer=self.ask("Pourquoi la température varie-t-elle autant ?")
+            self.assertIn("ensemble des utilisateurs",answer.text)
+            self.assertTrue(self.left()["full"])
+            self.assertEqual(self.left()["used"],0)
+            post.assert_not_called()
+        # The count starts again the next day.
+        with patch("backend.app.services.owners.today",return_value="2999-01-01"):
+            self.assertTrue(owners.take_call("encore",5,7))
+        for value,limit in (("",200),("abc",200),("0",0),("-3",0),("12",12)):
+            with patch.dict(os.environ,{"SHEETFORGE_AI_TOTAL_LIMIT":value}):
+                self.assertEqual(provider.total_limit(),limit)
 
     def test_quota(self):
         with patch.dict(os.environ,{"SHEETFORGE_AI_DAILY_LIMIT":"3"}),patch("requests.post",side_effect=brain()) as post:
@@ -132,7 +154,7 @@ class Provider(TestCase):
 
     def test_simultaneous_calls(self):
         with ThreadPoolExecutor(8) as pool:
-            taken=list(pool.map(lambda _:owners.take_call("compte",5),range(20)))
+            taken=list(pool.map(lambda _:owners.take_call("compte",5,100),range(20)))
         self.assertEqual(sum(bool(x) for x in taken),5)
         self.assertEqual(owners.calls_today("compte"),5)
 

@@ -234,7 +234,7 @@ function Conversation({file, sheets, headerRow}: Props) {
           </select>
         </label>
         <span className="text-muted">{mode==="auto"?(ai?ai.name:"IA")+" si nécessaire":"Priorité à "+aiLabel(ai)}</span>
-        {ai?.hosted && ai.limit !== null && <span className="ml-auto text-muted">{ai.used} / {ai.limit} appels IA aujourd’hui</span>}
+        {ai?.hosted && ai.limit !== null && <span className="ml-auto text-muted">{ai.full ? "IA au complet pour aujourd’hui" : ai.used + " / " + ai.limit + " appels IA aujourd’hui"}</span>}
       </div>
       {previous&&<div className="mb-2 break-words rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
         <b>Contexte · {previous.worksheet}</b><br/>{previous.label}
