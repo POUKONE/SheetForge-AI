@@ -51,7 +51,7 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
     {!proposal&&<p>Choisis les données, les indicateurs et les droits de modification avant la création.</p>}
     {error&&<p role="alert">{error}</p>}
     {busy&&<p role="status">Traitement local en cours…</p>}
-    {result?<><p>Copie SQLite enregistrée sur ce serveur. Conserve le lien privé dans tes favoris pour y revenir.</p>
+    {result?<><p>Application enregistrée dans ton compte. Retrouve-la à tout moment dans « Mes applications ».</p>
       <a className="primary" href={result} target="_blank" rel="noopener noreferrer">Ouvrir {title} <ArrowRight size={16}/></a></>:
     proposal&&source&&current&&<fieldset disabled={busy}>
       <label>Nom de l’application<input maxLength={120} value={title} onChange={e=>{setTitle(e.target.value);setApproved(false)}}/></label>
@@ -81,7 +81,7 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
       {chosen.map(d=><p key={d.sheet}>{d.title} · {d.fields.length} champs · {d.agg==="count"?"Nombre de fiches":(d.agg==="mean"?"Moyenne de ":"Somme de ")+d.measure} · {d.editable?"modifiable":"lecture seule"}</p>)}
       {links?.map(l=><p key={l.label}>{l.label}</p>)}
       {!!frozen.length&&<p role="alert">Calculs figés dans {frozen.map(d=>d.sheet).join(", ")}. Retire ces champs ou désactive les modifications pour ces modules.</p>}
-      <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Le lien privé donne accès à toutes les données sélectionnées.</p>
+      <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Seul ton compte pourra ouvrir l’application.</p>
       <label className="inline"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>J’ai vérifié les champs, les indicateurs, les règles et les accès.</label>
       <div className="sf-row"><button onClick={()=>setProposal(undefined)}>Fermer</button>
       <button className="primary" onClick={()=>run(true)} disabled={!approved||!title.trim()||!chosen.length||invalid}>Créer l’application <ArrowRight size={16}/></button></div>

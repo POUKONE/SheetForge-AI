@@ -9,11 +9,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from backend.app.main import app
+from backend.tests.account_helper import isolate_accounts, sign_in
 from demo_v6 import create_demo
 
 
 class FounderDemo(TestCase):
     def test_approval_to_explanation(self):
+        isolate_accounts(self)
         buf = BytesIO()
         create_demo(buf)
         files = {"file": ("demo.xlsx", buf.getvalue())}
@@ -23,6 +25,8 @@ class FounderDemo(TestCase):
                  "Temperature", "Alerte"], measure="Energie", agg="sum", group="Alerte"),
         ]
         with TemporaryDirectory() as folder, patch.dict(os.environ, {"SHEETFORGE_APPS_DIR": folder}), TestClient(app) as c:
+            sign_in(c)
+
             def generate(approved):
                 plan = dict(title="Energy Monitor", approved=approved, modules=modules)
                 return c.post("/api/apps/generate", files=files, data={"blueprint": json.dumps(plan)})

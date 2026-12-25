@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from openpyxl import load_workbook
 from fastapi.testclient import TestClient
 from backend.tests.test_workbook_brain import make_book
+from backend.tests.account_helper import isolate_accounts, sign_in
 from backend.app.main import app
 
 
@@ -21,6 +22,8 @@ class Apps(TestCase):
         self.addCleanup(env.stop)
         self.c=TestClient(app)
         self.addCleanup(self.c.close)
+        isolate_accounts(self)
+        sign_in(self.c)
         self.book=make_book({"Sites":[["Code_Site","Ville","Email"],["A01","Paris","confidentiel@local"],["B02","Nice","secret@local"]],
           "Mesures":[["Site_ID","Energie","Alerte"],["A01",15,'=IF(B2>20,"Haut","Bas")'],["B02",25,'=IF(B3>20,"Haut","Bas")']]})
         self.plan={"title":"Observatoire","approved":True,"modules":[
@@ -150,4 +153,5 @@ class Apps(TestCase):
         self.assertEqual(result.json()["rows"][0]["result"],125)
         with TestClient(app) as new:
             new.headers["X-App-Key"]=self.c.headers["X-App-Key"]
+            new.headers["Authorization"]=self.c.headers["Authorization"]
             self.assertEqual(new.get(self.url+"rows?index=1").json()["value"],125)

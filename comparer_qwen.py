@@ -4,6 +4,7 @@ import statistics
 import time
 from openpyxl import Workbook
 import requests
+from connexion_locale import sign_in
 
 URL="http://127.0.0.1:8000/api/agent/query"
 CASES=[
@@ -46,6 +47,7 @@ def correct(answer,expected):
 
 def main():
     raw=book()
+    session=sign_in(requests.Session())
     for mode in ("qwen","auto"):
         delays=[]
         score=calls=0
@@ -55,7 +57,7 @@ def main():
         for q,expected in CASES:
             t=time.perf_counter()
             try:
-                r=requests.post(URL, files={"file":("demo.xlsx",raw)},
+                r=session.post(URL, files={"file":("demo.xlsx",raw)},
                     data={"worksheet":"Ventes","message":q,"mode":mode},timeout=270)
                 a=r.json()
             except (requests.RequestException,ValueError) as e:

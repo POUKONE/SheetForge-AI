@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,SlidersHorizontal,Download,Sparkles,LayoutDashboard
 import DataQuestions from "../components/ui/DataQuestions";
 import {analyzeWorkbook} from "../services/api";
 import type {SheetProfile} from "../types/workbook";
-import {call,format,print,type AppInfo,type Module,type Row} from "./model";
+import {ApiError,call,format,print,type AppInfo,type Module,type Row} from "./model";
 import Analytics from "./Analytics";
 import Dashboard,{type Report} from "./Dashboard";
 import "./studio.css";
@@ -126,13 +126,14 @@ export default function Workspace({appKey}:{appKey:string}){
 
   const [index,select]=useState(0);
   const [error,setError]=useState("");
+  const [orphan,setOrphan]=useState(false);
   const [snapshot,setSnapshot]=useState<{file:File;sheets:SheetProfile[]}>();
   const [loading,setLoading]=useState(false);
   const [chat,setChat]=useState(false);
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
     let live=true;
-    call<AppInfo>(appKey,"current").then(r=>{if(live)setApp(r)}).catch(e=>{if(live)setError(e.message)});
+    call<AppInfo>(appKey,"current").then(r=>{if(live)setApp(r)}).catch(e=>{if(live){setError(e.message);setOrphan(e instanceof ApiError&&e.status===409)}});
     return ()=>{live=false};
   },[appKey]);
   useEffect(()=>{
@@ -155,12 +156,20 @@ export default function Workspace({appKey}:{appKey:string}){
     if(!window.confirm("Supprimer définitivement cette application locale et toutes ses fiches ?"))return;
     try{await call(appKey,"current?confirmed=true","DELETE");window.location.replace("#/")}catch(e){setError((e as Error).message)}
   }
+  async function claim(){
+    try{
+      await call(appKey,"claim","POST");
+      setApp(await call<AppInfo>(appKey,"current"));
+      setError("");setOrphan(false);
+    }catch(e){setError((e as Error).message)}
+  }
   function invalidate(){setSnapshot(undefined);setRevision(x=>x+1);setError("")}
   function navigate(next:string,i=index){
     setView(next);select(i);window.scrollTo(0,0);
   }
   function assistant(){setError("");setChat(true);window.scrollTo(0,0)}
-  if(!app)return <main className="sf6 sf-runtime"><a href="#/">SheetForge</a><p role={error?"alert":"status"}>{error||"Ouverture de l’application…"}</p></main>;
+  if(!app)return <main className="sf6 sf-runtime"><a href="#/">SheetForge</a><p role={error?"alert":"status"}>{error||"Ouverture de l’application…"}</p>
+    {orphan&&<><p>Elle a été créée avant l’arrivée des comptes. Une fois rattachée, toi seul pourras l’ouvrir.</p><button className="primary" onClick={claim}>Rattacher à mon compte</button></>}</main>;
   return <main className="sf6 sf62">
     <header className="sf-top">
       <a href="#/" title="Retour à SheetForge" aria-label="SheetForge"><Zap size={24} strokeWidth={3}/></a>

@@ -14,12 +14,14 @@ from typing import Literal
 from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from .auth import current_user
 from .simulation import _read_rule, SUPPORTED_OPERATORS
+from ..services import owners
 from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
@@ -178,6 +180,18 @@ def session(key,write=False):
         yield db,json.loads(result[0]),result[1]
 
 
+def owned_key(x_app_key:str=Header(...),user=Depends(current_user)):
+    """The link identifies an app. Only its owner's session opens it."""
+    if not db_path(x_app_key).is_file():
+        fail("Application introuvable.",404)
+    owner=owners.app_owner(x_app_key)
+    if owner is None:
+        fail("Cette application n’est rattachée à aucun compte.",409)
+    if owner!=user["id"]:
+        fail("Application introuvable.",404)
+    return x_app_key
+
+
 def compute(fields,row):
     data=dict(zip([x["name"] for x in fields],row))
     for i,x in enumerate(fields):
@@ -194,7 +208,8 @@ def packed(row):
 
 
 @router.post("/generate")
-def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000)):
+def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000),
+             user=Depends(current_user)):
     raw=file.file.read(MAX_FILE_SIZE+1)
     if len(raw)>MAX_FILE_SIZE:
         fail("Maximum 5 Mo.",413)
@@ -227,6 +242,7 @@ def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),bluep
                         data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
                         yield i,line,*packed(compute(m["fields"],data))
                 db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
+        owners.attach_app(key,user["id"],spec["title"])
         return {"key":key}
     except Exception:
         path.unlink(missing_ok=True)
@@ -244,14 +260,30 @@ def expr(m,name):
     return f"json_extract(data,'$[{index}]')"
 
 
+@router.get("/mine")
+def mine(response:Response,user=Depends(current_user)):
+    response.headers["Cache-Control"]="no-store"
+    return owners.user_apps(user["id"])
+
+
+@router.post("/claim")
+def claim(x_app_key:str=Header(...),user=Depends(current_user)):
+    """Attach an app created before accounts existed. Its secret link is the proof."""
+    with session(x_app_key) as (_,spec,_version):
+        title=spec["title"]
+    if not owners.attach_app(x_app_key,user["id"],title) and owners.app_owner(x_app_key)!=user["id"]:
+        fail("Application introuvable.",404)
+    return {"key":x_app_key}
+
+
 @router.get("/current")
-def current(x_app_key:str=Header(...)):
+def current(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (_,spec,version):
         return {**spec,"version":version}
 
 
 @router.get("/rows")
-def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=-1,descending:bool=False,x_app_key:str=Header(...)):
+def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=-1,descending:bool=False,x_app_key:str=Depends(owned_key)):
     if page<0 or page>MAX_ROWS or len(q)>500:
         fail("Recherche ou page invalide.")
     with session(x_app_key) as (db,spec,version):
@@ -339,7 +371,7 @@ def parse_field(field,value):
 
 
 @router.post("/records")
-def change(req:Change,x_app_key:str=Header(...)):
+def change(req:Change,x_app_key:str=Depends(owned_key)):
     if not req.confirmed:
         fail("Confirmation requise.",409)
     with session(x_app_key,True) as (db,spec,version):
@@ -401,7 +433,7 @@ def change(req:Change,x_app_key:str=Header(...)):
 
 
 @router.get("/export")
-def export(x_app_key:str=Header(...)):
+def export(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (db,spec,version):
         book=Workbook(write_only=True)
         def literal(ws,value):
@@ -421,13 +453,14 @@ def export(x_app_key:str=Header(...)):
 
 
 @router.delete("/current")
-def remove(confirmed:bool=False,x_app_key:str=Header(...)):
+def remove(confirmed:bool=False,x_app_key:str=Depends(owned_key)):
     if not confirmed:
         fail("Confirmation requise.",409)
     with session(x_app_key,True) as (db,_,version):
         db.execute("DELETE FROM records")
         db.execute("DELETE FROM app")
     db_path(x_app_key).unlink(missing_ok=True)
+    owners.detach_app(x_app_key)
     return {"deleted":True}
 
 
@@ -448,7 +481,7 @@ class ExploreRequest(Strict):
 
 
 @router.post("/explore")
-def explore_module(req:ExploreRequest,x_app_key:str=Header(...)):
+def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
     from ..services.exploration import explore, interpret
     with session(x_app_key) as (db,spec,version):
         if req.version!=version:

@@ -4,7 +4,7 @@ Turn an Excel workbook into a local operations app. Review the fields, metric an
 [Architecture](docs/architecture.png) · [AI disclosure, time and limits](docs/evidence.md) · [Demo and Devpost copy](docs/devpost.md)
 
 ## Run V6.5 for free
-Use Python 3.12, Node.js 24 with npm, Git and a running local Ollama installation. The tested laptop used about 16 GB of RAM and a 4 GB RTX 3050 with CPU offload. Allow space for the model download and dependencies. No API key or subscription. The interface is primarily French.
+Use Python 3.12, Node.js 24 with npm, Git and a running local Ollama installation. The tested laptop used about 16 GB of RAM and a 4 GB RTX 3050 with CPU offload. Allow space for the model download and dependencies. No paid API or subscription. Accounts need a free Supabase project (see **Accounts** below). The interface is primarily French.
 
 From Windows PowerShell, start with a clean clone. If already in the project, skip the first two commands. Keep the server on loopback.
 
@@ -28,10 +28,23 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 Open http://127.0.0.1:5173 and check http://127.0.0.1:8000/health if the UI cannot connect. The generator prints the workbook path in your home directory. It will not overwrite an existing demo. If Ollama is already listening on port 11434, use that instance. Set the model in the server terminal before startup, otherwise the code defaults to qwen2.5:3b. No paid fallback is required.
 
+## Accounts
+[Supabase Auth](https://supabase.com/docs/guides/auth) handles sign-up, passwords, confirmation and reset e-mails. Analyzing a workbook, using the assistant, and creating or opening an app all require an account. The backend checks each Supabase token with the project's public key and keeps only the owner of each app. Workbooks and app data are not sent to Supabase.
+
+One-time setup:
+
+1. Create a Supabase project. Under **Settings > JWT Keys**, make sure the current key is asymmetric (ES256). Tokens signed with the legacy shared secret are refused.
+2. Under **Authentication > URL Configuration**, set the site URL and add `http://127.0.0.1:5173/` and `http://localhost:5173/` to the redirect URLs. Add the public address before launch.
+3. Set the minimum password length to 10 in the e-mail provider settings, to match the form.
+4. Copy `.env.example` to `.env` and `frontend/.env.example` to `frontend/.env.local`, then fill in the project URL and the publishable key. Never put a secret key in the frontend.
+5. Before launch, configure a custom SMTP server. Supabase's built-in sender is for trials and limited to 2 e-mails per hour.
+
+App ownership is stored in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB` to move it). Back it up together with `~/.sheetforge/apps`. An app created before accounts existed offers **Rattacher à mon compte** when a signed-in user opens its link. In production, set `SHEETFORGE_ORIGINS` to the frontend address and `VITE_API_URL` to the backend address.
+
 ## Judge walkthrough
-1. Upload SheetForge_Demo_V6.xlsx. Expand **Lecture métier**. Two sites have four readings. Site_ID repeats and points to Sites.Code_Site.
+1. Upload SheetForge_Demo_V6.xlsx, then sign in or create an account when asked. Expand **Lecture métier**. Two sites have four readings. Site_ID repeats and points to Sites.Code_Site.
 2. Select **Continuer vers l’analyse**, then **Préparer mon application**. Name it Energy Monitor. Keep original module names. In Sites retain Code_Site and Region only. In Releves keep all five fields. Choose Somme, Energie and Alerte for the chart. Keep editing disabled.
-3. Review the summary and the alert rule. The creation button stays disabled until you check **J’ai vérifié…**. Approve, create and open the app. Keep the generated URL private.
+3. Review the summary and the alert rule. The creation button stays disabled until you check **J’ai vérifié…**. Approve, create and open the app.
 4. Open Releves with no filters. Expect 110 across four rows. Compare **Vue d’ensemble** with **Analyses** and inspect **Fiches**. Open the assistant. It reads all selected modules, independently of dashboard filters.
 5. Ask these in order, in one chat.
 
@@ -43,7 +56,7 @@ Open http://127.0.0.1:5173 and check http://127.0.0.1:8000/health if the UI cann
 | Explique ce résultat | North fell by 30 of the total 50. Its share was 60%. |
 
 ## Reproduce the checks
-From a third PowerShell terminal at the root, run the first command for automated checks. The second requires both local servers for FastAPI and Ollama. It tests the original fixture, while test_demo65 exercises the generated SQLite export without calling a model.
+From a third PowerShell terminal at the root, run the first command for automated checks. The second requires both local servers for FastAPI and Ollama, and signs in through Supabase with your e-mail and password (or reads `SHEETFORGE_EMAIL` and `SHEETFORGE_PASSWORD`). It tests the original fixture, while test_demo65 exercises the generated SQLite export without calling a model.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m pytest backend/tests/test_demo65.py backend/tests/test_context65.py -q

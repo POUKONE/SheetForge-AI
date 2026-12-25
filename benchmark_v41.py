@@ -80,6 +80,8 @@ def run(client,endpoint,verbose=True):
 
 
 if __name__=="__main__":
+    from connexion_locale import sign_in
     with requests.Session() as client:
+        sign_in(client)
         failed=run(client,"http://127.0.0.1:8000/api/agent/query")
     raise SystemExit(int(bool(failed)))

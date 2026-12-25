@@ -1,5 +1,7 @@
 import {useEffect,useState} from "react";
 import Workspace from "./generated/Workspace";
+import {useAccount} from "./account/context";
+import LoginForm from "./account/LoginForm";
 import Navbar from "./components/layout/Navbar";
 
 import ImportPage from "./pages/ImportPage";
@@ -21,6 +23,8 @@ function App() {
   },[]);
   const appId=/^#\/app\/([a-f0-9]{64})$/.exec(hash)?.[1];
 
+  const {user,openAccount}=useAccount();
+
   const {
     session,
     loading,
@@ -30,7 +34,13 @@ function App() {
   } = useWorkbookAnalysis();
 
 
-  if(appId)return <Workspace key={appId} appKey={appId}/>;
+  if(appId&&user===undefined)return null;
+  if(appId&&!user)return <main className="account-page">
+    <h1>Connecte-toi pour ouvrir cette application</h1>
+    <LoginForm/>
+    <a href="#/">Retour à SheetForge</a>
+  </main>;
+  if(appId&&user)return <Workspace key={appId+user} appKey={appId}/>;
   return (
     <div className="min-h-screen bg-background">
 
@@ -43,7 +53,10 @@ function App() {
         />
       ) : (
         <ImportPage
-          onAnalyze={analyze}
+          onAnalyze={async (file,headerRow)=>{
+            if(user===null)openAccount(()=>void analyze(file,headerRow));
+            else await analyze(file,headerRow);
+          }}
           loading={loading}
           error={error}
           onReset={reset}

@@ -1,6 +1,13 @@
+import { authHeader } from "../account/supabase";
 import type { WorkbookAnalysis } from "../types/workbook";
 
-const base = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+export const base = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+
+export const SIGNED_OUT = "sheetforge:signed-out";
+/** The session is missing or expired: let AccountProvider ask for a sign-in. */
+export function watchSession(status: number) {
+  if (status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
+}
 
 export async function upload<T>(path: string, file: File, headerRow?: number,
   fields: Record<string, string> = {}, timeout = 60000): Promise<T> {
@@ -11,9 +18,10 @@ export async function upload<T>(path: string, file: File, headerRow?: number,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(base + path, { method: "POST", body: form, signal: controller.signal });
+    const response = await fetch(base + path, { method: "POST", headers: await authHeader(), body: form, signal: controller.signal });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data) {
+      watchSession(response.status);
       const detail = data?.detail;
       throw new Error(typeof detail === "string" ? detail : Array.isArray(detail)
         ? detail.map(item => item.msg).join(" · ") : "Réponse API invalide · HTTP " + response.status);

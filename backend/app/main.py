@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+import os
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from backend.app.api.auth import current_user
 from backend.app.api.upload import router as upload_router
 
 from backend.app.api.chat import router as chat_router
@@ -14,11 +17,17 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Origines autorisées pour le frontend local
+# Origines autorisées. En production : SHEETFORGE_ORIGINS=https://app.exemple.fr
 origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "SHEETFORGE_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
 ]
+
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -46,9 +55,11 @@ def health_check():
         "service": "SheetForge AI Backend",
     }
 
-app.include_router(upload_router)
-app.include_router(chat_router)
-app.include_router(simulation_router)
+# L'analyse et l'assistant exigent un compte.
+signed_in = [Depends(current_user)]
+app.include_router(upload_router, dependencies=signed_in)
+app.include_router(chat_router, dependencies=signed_in)
+app.include_router(simulation_router, dependencies=signed_in)
 
 from backend.app.api.apps import router as apps_router
 app.include_router(apps_router)

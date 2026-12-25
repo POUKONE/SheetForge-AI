@@ -1,3 +1,5 @@
+import {authHeader} from "../account/supabase";
+import {base,watchSession} from "../services/api";
 export type Value=string|number|boolean|null;
 export type Field={name:string;kind:string;role:string;distinct:number;key:boolean;formula:boolean;replacements:number;
   rule:null|{input:string;operator:string;current_threshold:number;true_value:string;false_value:string}};
@@ -6,13 +8,17 @@ export type Proposal={title:string;modules:(Module&{rows:number;unresolved:numbe
 export type AppInfo={title:string;version:number;modules:Module[];links:{child:number;parent:number;label:string}[]};
 export type Row={id:number;source:number|null;values:Value[]};
 export type Listing={total:number;value:number|null;filled:number;rows:Row[];bars:{name:string;value:number|null}[];options:string[];version:number};
-const base=(import.meta.env.VITE_API_URL||"http://127.0.0.1:8000").replace(/\/+$/,"");
+export class ApiError extends Error{
+  status:number;
+  constructor(message:string,status:number){super(message);this.status=status}
+}
 export async function call<T>(key:string,path:string,method="GET",payload?:unknown):Promise<T>{
-  const r=await fetch(base+"/api/apps/"+path,{method,headers:{"X-App-Key":key,"Content-Type":"application/json"},
+  const r=await fetch(base+"/api/apps/"+path,{method,headers:{...await authHeader(),"X-App-Key":key,"Content-Type":"application/json"},
     body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
   if(!r.ok){
+    watchSession(r.status);
     const detail=(await r.json().catch(()=>({}))).detail;
-    throw new Error(typeof detail==="string"?detail:"Action impossible. Vérifie le serveur et les champs.");
+    throw new ApiError(typeof detail==="string"?detail:"Action impossible. Vérifie le serveur et les champs.",r.status);
   }
   if(path==="export")return new File([await r.blob()],"Application.xlsx",{type:r.headers.get("Content-Type")||""}) as T;
   return r.json();
