@@ -29,6 +29,7 @@ Ajoute un éclairage seulement s'il apprend quelque chose de précis tiré de re
 Pas de remplissage: jamais de phrase du type « ce chiffre t'aide à », « mérite ton attention » ou « attention toutefois ».
 Signale une limite uniquement si resultat en mentionne une qui change la lecture.
 Sans titre, liste, tableau ni mise en forme. Emploie les noms du métier plutôt que ceux des colonnes ou du calcul.
+Les « lignes » et « valeurs » comptées sont ce que représente une ligne de la feuille: dis des commandes, des relevés, des retours.
 N'évoque ni JSON, ni plan, ni modèle, ni indice.
 RÈGLES ABSOLUES. Tous les chiffres viennent de resultat, recopiés tels quels et en chiffres. Ne calcule rien, n'arrondis rien,
 ne traduis pas un chiffre en moitié, double ou tiers. Une baisse s'écrit sans signe moins: « une baisse de 5 ».
@@ -42,6 +43,8 @@ DOWN=r"\b(?:diminu\w*|baiss\w*|recul\w*|chut\w*|decroi\w*)\b"
 CAUSE=r"\b(?:parce qu\w*|a cause d\w*|grace a\w*|en raison d\w*|du fait d\w*|s explique par|est due? a|sont dus? a|provoque\w*|car)\b"
 VAGUE=r"\b(?:moitie|tiers|quart|doubl\w*|tripl\w*|fois (?:plus|moins)|million\w*|milliard\w*|dizaine\w*|centaine\w*|millier\w*)\b"
 UNITS=r"\d\s?(kwh|mwh|wh|€|eur|euros?|\$|usd|fcfa|°\s?c|°|kg|tonnes?|km|m²|m2|m³|m3|litres?|heures?|minutes?|%|pour cent)(?!\w)"
+LOWEST=r"\b(?:le|la|les) plus (?:bas|basse|bas niveau|faible|petite?)s?\b|\bferme\w* la marche\b|\b(?:derniere (?:place|position)|en dernier|en queue|minimum)\b"
+HIGHEST=r"\b(?:le|la|les) plus (?:haute?|elevee?|forte?|grande?)s?\b|\b(?:en tete|premiere place|maximum)\b"
 SPACES="\u00a0\u202f\u2009"
 
 
@@ -91,6 +94,9 @@ def unsupported(text,facts,question,rows=()):
     for word,v in WORDS.items():
         if re.search(rf"\b{word}\b",lower) and not re.search(rf"\b{word}\b",origin) and not fine(v,0):
             return "nombre absent"
+    cut=re.search(r"groupes les plus (faibles|eleves) sont fournis",verified)
+    if cut and re.search(LOWEST if cut[1]=="eleves" else HIGHEST,lower):
+        return "extrême hors du classement fourni"
     half=bool(re.search(r"(?<![\d,.])50 ?%",facts))
     if any(m[0] not in verified and not (half and m[0]=="moitie") for m in re.finditer(VAGUE,lower)):
         return "ordre de grandeur"
@@ -146,7 +152,11 @@ def facts_of(a):
             out["total"]=number(round(total,6))
             for r,x in zip(rows,out["resultats"]):
                 x["part"]=number(round(100*(r["result"] or 0)/total,1))+" %"
-        if len(values)>1:
+        if len(rows)<a["groups"]:
+            # The groups left out may hold the other extreme.
+            out["classement_partiel"]=(f"Seuls les {len(rows)} groupes les plus {'faibles' if p.get('order')=='asc' else 'élevés'} "
+                                       "sont fournis. Ne dis rien des autres.")
+        elif len(values)>1:
             out["ecart_entre_le_plus_haut_et_le_plus_bas"]=number(round(max(values)-min(values),6))
     else:
         out["resultat"]=shown(rows[0]["result"])

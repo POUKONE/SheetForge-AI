@@ -27,7 +27,7 @@ export default function Discovery({file,headerRow}:{file:File;headerRow?:number}
     <p className="mt-2 leading-relaxed">{b.description}</p>
     {!!b.watch.length&&<><p className="mt-3 font-semibold">À surveiller</p>
       <ul className="list-disc pl-5">{b.watch.map(x=><li key={x}>{x}</li>)}</ul></>}
-    <p className="mt-3 text-xs text-muted">{lines===total?"Toutes les lignes lues ("+total+")":lines+" lignes lues sur "+total+", réparties dans tout le classeur"}. Lecture proposée par l’IA, à corriger si besoin.</p>
+    <p className="mt-3 text-xs text-muted">{lines===total?"Toutes les lignes lues ("+total+")":lines+" lignes lues une à une sur "+total+", réparties dans tout le classeur. Les colonnes sont résumées sur toutes les lignes"}. Lecture proposée par l’IA, à corriger si besoin.</p>
   </section>}
   <details className="my-3 rounded-xl border border-border bg-white p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Lecture métier · {tables.length} feuille(s) · {result.links.length} lien(s) candidat(s)

@@ -41,6 +41,8 @@ Use column=null for count and rate. Each step must contain filters (empty array 
 HOSTED="""activity, role, one_row, meanings and synonyms describe the business. Use them to pick the right sheet and column.
 linked_columns come from a parent sheet and are joined automatically: use them as group_by or filters exactly like
 the columns of that sheet. source_sheet stays the sheet that contains the measure.
+A month, year or day named in the question is applied by the server afterwards. Never add a date filter for it,
+never guess a year and never clarify because of it.
 """
 
 
@@ -148,6 +150,34 @@ def check_groups(question,sheets,steps):
         raise ValueError(f"Le regroupement demandé est « {wanted[0][0]} ». Garde la feuille de la mesure et mets group_by={sorted(wanted[0][1])[0]}.")
 
 
+def readable(question,sheets,p):
+    """Group by « Magasin » rather than « Code_Magasin » when each code has its own name.
+
+    The groups stay the same, so do the figures. Personal names are left out."""
+    if not hosted() or p.source_sheet not in sheets or not p.group_by or p.compare_values or has(tokens(question),tokens(p.group_by)):
+        return p
+    if re.search(r"\b(?:code|id|identifiant|reference|numero)s?\b",norm(question)):
+        return p
+    f=sheets[p.source_sheet]
+    parents=[(n,k) for n,k in f.attrs["links"] if k==p.group_by]+[(n,t) for n,k,t in f.attrs.get("aliases",[]) if k==p.group_by]
+    if len(parents)!=1 or parents[0][0] not in sheets:
+        return p
+    n,key=parents[0]
+    g=sheets[n]
+    linked=[s for s,_ in f.attrs["links"]]+[a[0] for a in f.attrs.get("aliases",[])]
+    entity=tokens(n)
+    for c in g:
+        words=tokens(c)
+        if c==key or c in f or personal(c) or not (words==entity or re.match(r"(?:nom|libelle|designation|intitule|name|label)\b",words)):
+            continue
+        if sum(c in sheets[s] for s in linked if s in sheets)!=1:
+            continue
+        names=g[c]
+        if names.notna().all() and names.map(lambda v:isinstance(v,str) and bool(v.strip()) and not v.startswith("=")).all() and names.is_unique:
+            return p.model_copy(update={"group_by":c})
+    return p
+
+
 def validate_steps(sheets,question,steps,previous=None):
     """Return the steps, limited by Python to the period named in the question."""
     check_plans(question,sheets,steps)
@@ -171,7 +201,7 @@ def validate_steps(sheets,question,steps,previous=None):
             raise ValueError("Nom de feuille inconnu.")
         if p.operation=="count" and p.column:
             raise ValueError("count exige column=null.")
-        if p.operation=="count" and not re.search(r"\b(combien|effectifs?|nombre|compte|denombre|frequence|repartition|count|many|volume|bilan|ventile|recense|distribution)\b",text):
+        if p.operation=="count" and not re.search(r"\b(combien|effectifs?|nombre|compte|denombre|frequence|frequente?s?|frequemment|souvent|repartition|count|many|volume|bilan|ventile|recense|distribution)\b",text):
             raise ValueError("Un simple comptage ne répond pas à la demande.")
         if re.search(r"\b(benefice|profit|marge)\w*",text) and not re.search("benefice|profit|marge",norm(p.column)):
             raise ValueError("Mesure de rentabilité manquante.")
@@ -195,7 +225,7 @@ def validate_steps(sheets,question,steps,previous=None):
         for col,value in filters:
             if type(value) in (float,int) and (col,value) not in periods and not any(float(x.replace(',','.'))==value for x in re.findall(r"-?\d+(?:[.,]\d+)?",text)):
                 raise ValueError("Seuil numérique absent de la question.")
-    return steps
+    return [readable(question,sheets,p) for p in steps]
 
 
 def analyze(sheets,selected,question,previous=None):

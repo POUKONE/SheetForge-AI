@@ -4,6 +4,7 @@ The reading guides plans, wording and the proposed application. It never supplie
 names are checked against the workbook and sentences containing numbers are dropped.
 """
 import hashlib
+import os
 import re
 import threading
 import time
@@ -18,8 +19,11 @@ from .measures import RELATED, fits, head
 from .records import brief, personal, priorities, safe
 from .semantic import has, tokens
 
-# About 200 000 tokens. Above this, rows are taken evenly from each sheet.
-CHARS=400_000
+# About 130 000 tokens for tables of codes and figures. The free Gemini plan refuses the
+# questions that follow a larger reading. Above this, large sheets are read by spread rows,
+# with a summary of every column computed from all rows.
+CHARS=150_000
+MOST=400_000
 CELL=80
 RETRY=60
 
@@ -81,6 +85,48 @@ def cell(v):
     return "" if text.startswith("=") else re.sub(r"[|\s]+"," ",text)[:CELL]
 
 
+def room():
+    """SHEETFORGE_READING_CHARS raises the size of the reading, for a paid Gemini plan."""
+    try:
+        return min(MOST,max(10_000,int(os.environ.get("SHEETFORGE_READING_CHARS",""))))
+    except ValueError:
+        return CHARS
+
+
+def shares(sizes,total):
+    """Small sheets are kept whole. The others share what is left."""
+    result={}
+    for i,(n,size) in enumerate(sorted(sizes.items(),key=lambda x:x[1])):
+        given=min(size,total//(len(sizes)-i))
+        result[n]=given/size if size else 1
+        total-=given
+    return result
+
+
+def overview(frame,columns,info):
+    """One line per column, computed from all rows."""
+    lines=[]
+    for c in columns:
+        x=frame[c].dropna()
+        role=info.get(c,{}).get("role")
+        if not len(x) or role is None:
+            continue
+        if role=="mesure":
+            text=f"de {cell(float(x.min()))} à {cell(float(x.max()))}, moyenne {cell(round(float(x.mean()),2))}"
+        elif role=="date":
+            text=f"{x.nunique()} dates"
+            if all(re.match(r"\d{4}-\d{2}",str(v)) for v in x):
+                text+=f", de {cell(min(map(str,x)))} à {cell(max(map(str,x)))}"
+        else:
+            counts=x.map(cell).value_counts()
+            text=f"{len(counts)} valeurs différentes"
+            if len(counts)<=40:
+                text+=" : "+", ".join(f"{v} ({k})" for v,k in counts.items())
+        missing=len(frame)-len(x)
+        lines.append(f"- {c} : {text}"+(f", {missing} vides" if missing else ""))
+    return lines
+
+
 def condition(frame,text):
     """« C2 > 30 » becomes « Energie > 30 »."""
     m=re.match(r"\$?([A-Z]{1,3})\$?\d+(?= )",text)
@@ -98,11 +144,11 @@ def workbook_text(sheets,tables):
         rows=["|".join(cell(v) for v in row) for row in f[columns].itertuples(index=False,name=None)] if columns else []
         bodies[n]=(columns,rows)
         sizes[n]=sum(map(len,rows))+len(rows)
-    share=min(1,CHARS/max(1,sum(sizes.values())))
+    share=shares(sizes,room())
     for n,(columns,rows) in bodies.items():
         kept=rows
-        if share<1 and rows:
-            count=max(1,int(len(rows)*share))
+        if share[n]<1 and rows:
+            count=max(1,int(len(rows)*share[n]))
             kept=[rows[i*len(rows)//count] for i in range(count)]
         read[n]=len(kept) if columns else 0
         hidden=[c for c in sheets[n] if c not in columns]
@@ -110,6 +156,7 @@ def workbook_text(sheets,tables):
         parts.append("\n".join([f"### Feuille : {n}",f"{len(rows)} lignes, {len(kept)} fournies",
             *([f"Colonnes dont les valeurs sont masquées : {', '.join(hidden)}"] if hidden else []),
             *(["Règles de calcul : "+" ; ".join(rules)] if rules else []),
+            *(["Résumé calculé sur toutes les lignes :",*overview(sheets[n],columns,tables[n]["columns"])] if len(kept)<len(rows) else []),
             "|".join(columns),*kept]))
     return "\n\n".join(parts),read
 

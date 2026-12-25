@@ -17,7 +17,7 @@ from . import business
 from .workbook_context import grain, overview, accept_title
 
 MASK=re.compile(r"\b(nom|prenom|name|email|telephone|phone|adresse|address|mobile|birth|naissance|commentaire|texte|description|note libre|contact|patient|client|personne)\b")
-MARKERS=set("id identifiant identifier code numero ref reference matricule cle key".split())
+MARKERS=set("id identifiant identifier code numero num ref reference matricule cle key".split())
 
 
 def signature(c):

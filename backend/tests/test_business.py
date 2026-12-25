@@ -1,9 +1,12 @@
 import json
 from unittest import TestCase
 from unittest.mock import patch
-from backend.app.services import business
+import pandas as pd
+from backend.app.agents import qwen_analysis
+from backend.app.services import business,discovery
+from backend.app.services.query_engine import Plan
 from backend.app.services.records import personal
-from backend.app.services.writer import unsupported
+from backend.app.services.writer import facts_of,unsupported
 from backend.tests import test_apps,test_provider
 from backend.tests.test_provider import brain,gemini,sent,step
 
@@ -134,6 +137,48 @@ class Reading(TestCase):
         text=sent(post,"description")[0]["contents"][0]["parts"][0]["text"]
         self.assertLess(len(text),business.CHARS+20000)
         self.assertRegex(text,r"9000 lignes, \d{4} fournies")
+        # The summary covers all rows, even those that are not sent.
+        self.assertIn("- Valeur : de 0 à 8999, moyenne 4499.5",text)
+
+    def test_most_frequent(self):
+        plan=[Plan(source_sheet="Retours",operation="count",group_by="Motif",limit=1)]
+        f=pd.DataFrame({"Motif":["Défaut","Défaut","Taille"]})
+        f.attrs.update(labels={},links=[])
+        self.assertEqual(qwen_analysis.validate_steps({"Retours":f},"Quel est le motif de retour le plus fréquent ?",plan)[0].group_by,"Motif")
+
+    def test_readable_groups(self):
+        parent=pd.DataFrame({"Code_Magasin":["M1","M2"],"Magasin":["Lyon","Lille"],"Nom_Client":["Léa","Marc"]})
+        f=pd.DataFrame({"Code_Magasin":["M1","M2"],"CA":[1,2]})
+        f.attrs.update(labels={},links=[("Magasins","Code_Magasin")],aliases=[])
+        plan=Plan(source_sheet="Ventes",operation="sum",column="CA",group_by="Code_Magasin")
+        group=lambda q,g:qwen_analysis.readable(q,{"Ventes":f,"Magasins":g},plan).group_by
+        with patch.dict("os.environ",{"SHEETFORGE_AI":"gemini"}):
+            self.assertEqual(group("Quels magasins vendent le plus ?",parent),"Magasin")
+            self.assertEqual(group("CA par code magasin",parent),"Code_Magasin")
+            # Two shops with the same name must not be merged.
+            self.assertEqual(group("Quels magasins vendent le plus ?",parent.assign(Magasin="Lyon")),"Code_Magasin")
+            self.assertEqual(group("Quels magasins vendent le plus ?",parent.drop(columns="Magasin")),"Code_Magasin")
+
+    def test_partial_ranking(self):
+        a=dict(plan=dict(operation="count",group_by="Motif",order="desc"),rows=[dict(group=g,result=n,rows=n,missing=0) for g,n in (("A",174),("B",169))],
+               label="",worksheet="Retours",matched=650,total=650,groups=4)
+        facts=json.dumps(facts_of(a),ensure_ascii=False)
+        self.assertNotIn("le_plus_bas",facts)
+        self.assertIsNone(unsupported("A arrive en tête avec 174, devant B à 169.",facts,""))
+        self.assertIsNone(unsupported("A arrive en tête avec 174. Son poids est plus faible que prévu.",facts,""))
+        self.assertEqual(unsupported("A est à 174 et B est le plus bas avec 169.",facts,""),"extrême hors du classement fourni")
+
+    def test_sizes(self):
+        self.assertEqual(business.shares({"a":100,"b":1000,"c":0},600),{"c":1,"a":1,"b":.5})
+        self.assertEqual(business.shares({"a":100,"b":200},600),{"a":1,"b":1})
+        for value,size in (("",business.CHARS),("abc",business.CHARS),("300000",300000),("9999999",business.MOST)):
+            with patch.dict("os.environ",{"SHEETFORGE_READING_CHARS":value}):
+                self.assertEqual(business.room(),size)
+
+    def test_order_number_link(self):
+        sheets={"Commandes":pd.DataFrame({"Num_Commande":["C1","C2","C3"]}),"Retours":pd.DataFrame({"Num_Commande":["C1","C1","C3"]})}
+        self.assertEqual([(x["label"],x["status"]) for x in discovery.relations(sheets)],
+                         [("Retours.Num_Commande → Commandes.Num_Commande","verified")])
 
 
 class Checks(TestCase):
