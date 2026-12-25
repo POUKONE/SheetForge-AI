@@ -19,11 +19,13 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 import requests
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 
+from backend.app.agents.provider import AIRefusal, ask_gemini, hosted, model_name, status as ai_status
 from backend.app.agents.ollama_client import OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_TIMEOUT
+from backend.app.api.auth import current_user
 from backend.app.services.excel_reader import MAX_FILE_SIZE
 from backend.app.services.catalog import catalog
 from backend.app.services.measures import MissingMeasure, check_plans
@@ -114,7 +116,11 @@ def plan_question(message, columns, previous=None, frame=None, sheets=None, shee
         plan = quick_analysis(message, frame, previous)
     if plan:
         return plan, {"api_calls": 0, "total_tokens": 0}
-    local_config()
+    try:
+        local_config()
+    except AIRefusal as exc:
+        raise HTTPException(503,str(exc)) from exc
+    model=model_name(OLLAMA_MODEL)
     context = {"columns": columns, "question": message}
     if frame is not None:
         context["column_types"] = {name: str(frame[name].dropna().infer_objects().dtype) for name in columns}
@@ -132,7 +138,8 @@ def plan_question(message, columns, previous=None, frame=None, sheets=None, shee
                          context, ensure_ascii=False)}],
     }
     try:
-        response = requests.post(OLLAMA_BASE_URL + "/api/chat", json=payload, timeout=OLLAMA_TIMEOUT)
+        response = (ask_gemini(payload, OLLAMA_TIMEOUT) if hosted() else
+                    requests.post(OLLAMA_BASE_URL + "/api/chat", json=payload, timeout=OLLAMA_TIMEOUT))
         response.raise_for_status()
         data = response.json()
         plan = Plan.model_validate_json(data["message"]["content"])
@@ -141,7 +148,7 @@ def plan_question(message, columns, previous=None, frame=None, sheets=None, shee
                 check_plans(message,sheets,[plan])
                 plan,_=enforce(message,sheets,plan.model_copy(update={"source_sheet":plan.source_sheet or sheet}),previous)
             except MissingMeasure as exc:
-                exc.usage={"api_calls":1,"model":OLLAMA_MODEL,"total_tokens":None}
+                exc.usage={"api_calls":1,"model":model,"total_tokens":None}
                 raise
         verify(message,plan)
         text = norm(message)
@@ -155,14 +162,32 @@ def plan_question(message, columns, previous=None, frame=None, sheets=None, shee
             if plan.operation == "count" and not (plan.filters or plan.filter_column or plan.group_by) and re.search(r"\d|[<>]|(?:\ba |\ben |\bavec |\bdont |\bsans )",text):
                 raise ValueError("Filtre oublié.")
         tokens = [data.get("prompt_eval_count"), data.get("eval_count")]
-        return plan, {"api_calls": 1, "model": OLLAMA_MODEL,
+        return plan, {"api_calls": 1, "model": model,
                       "total_tokens": sum(tokens) if all(type(t) is int for t in tokens) else None}
     except MissingMeasure:
         raise
     except (ValidationError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, "Je ne peux pas vérifier ce calcul. Précise la mesure, les groupes et les filtres à utiliser.") from exc
     except requests.RequestException as exc:
-        raise HTTPException(503, "Ollama indisponible. Les calculs rapides restent accessibles.") from exc
+        reason = str(exc) if isinstance(exc, AIRefusal) else ("Gemini" if hosted() else "Ollama") + " indisponible. Les calculs rapides restent accessibles."
+        raise HTTPException(503, reason) from exc
+
+
+def hosted_or_unset():
+    """True unless local Qwen is in use, whose own message is kept."""
+    try:
+        return hosted()
+    except AIRefusal:
+        return True
+
+
+@router.get("/ai")
+def ai(user=Depends(current_user)):
+    """Which model is used, and the calls left today for this account."""
+    try:
+        return ai_status(str(user["id"]),OLLAMA_MODEL)
+    except AIRefusal as exc:
+        raise HTTPException(503,str(exc)) from exc
 
 
 @router.post("/discover")
@@ -324,7 +349,7 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
                 if error.status_code not in (422,503):
                     raise
                 fields=" · ".join(f"{n} ({', '.join(list(f.columns)[:6])})" for n,f in list(sheets.items())[:5])
-                reason="Le modèle local est indisponible." if error.status_code==503 else "Je ne peux pas établir ce calcul avec certitude."
+                reason=error.detail if error.status_code==503 and hosted() else "Le modèle local est indisponible." if error.status_code==503 else "Je ne peux pas établir ce calcul avec certitude."
                 raise HTTPException(error.status_code,f"{reason} Quelle colonne veux-tu utiliser ? {fields}") from error
         if plan.operation=="clarify" or (plan.source_sheet and plan.source_sheet not in sheets):
             raise ValueError("Indique la mesure ou la catégorie recherchée. Feuilles disponibles : "+", ".join(sheets))
@@ -332,13 +357,15 @@ def query_workbook(file: UploadFile = File(...), worksheet: str | None = Form(No
         plan=plan.model_copy(update={"source_sheet":name})
         answer=execute(sheets,name,plan,usage)
         if usage["api_calls"]:
-            answer["sources"].append("Plan proposé par le modèle local. Vérifie les filtres et la mesure.")
+            answer["sources"].append("Plan proposé par "+usage["model"]+". Vérifie les filtres et la mesure.")
         return {**answer,"context_id":scope}
     except HTTPException as error:
         if not interactive or error.status_code not in (422,503):
             raise
         logging.getLogger(__name__).info("Chat fallback HTTP %d",error.status_code)
         a=assist(sheets,worksheet,message,error.status_code==503)
+        if error.status_code==503 and hosted_or_unset():
+            a["overview"][0]=error.detail
         h=error.headers or {}
         if "X-SheetForge-Calls" in h:
             t=h.get("X-SheetForge-Tokens","")

@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
 import {upload} from "../../services/api";
+import {aiLabel,privacyNotice,useAI} from "../../hooks/useAI";
 
 type Reading = {domain:string;entity:string;grain:string;identifiers:string[];dimensions:string[];indicators:string[];relations:string[];rules:string[]};
 type Profile = {
@@ -28,6 +29,7 @@ export default function Discovery({file,headerRow}:{file:File;headerRow?:number}
   const [result,setResult]=useState<Profile>();
   const [error,setError]=useState("");
   const [retry,setRetry]=useState(0);
+  const ai=useAI();
   useEffect(()=>{
     let live=true;
     setError("");setResult(undefined);
@@ -36,20 +38,20 @@ export default function Discovery({file,headerRow}:{file:File;headerRow?:number}
     return ()=>{live=false};
   },[file,headerRow,retry]);
   const again=<button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer la lecture métier</button>;
-  if(!result)return <p role="status">{error?<>{error} {again}</>:"Lecture métier en cours avec Qwen local. Tu peux continuer."}</p>;
+  if(!result)return <p role="status">{error?<>{error} {again}</>:"Lecture métier en cours avec "+aiLabel(ai)+". Tu peux continuer. "+privacyNotice(ai)}</p>;
   const tables=Object.entries(result.tables);
   return <details className="my-3 rounded-xl border border-border bg-white p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Lecture métier · {tables.length} feuille(s) · {result.links.length} lien(s) candidat(s)
     {" · "}{result.context.model_title || result.context.title}</summary>
     <h3 className="mt-3 font-semibold">Finalité du classeur</h3>
-    {result.context.model_title&&<p>Hypothèse Qwen · {result.context.model_title}</p>}
+    {result.context.model_title&&<p>Hypothèse de l’IA · {result.context.model_title}</p>}
     {result.context.basis.map((v,i)=><p key={i}>Indices du classeur · {v}</p>)}
-    <p>{result.usage.model} · {result.usage.api_calls} appel(s) · {result.usage.total_tokens??"?"} tokens. Les interprétations restent à vérifier.</p>
+    <p>{result.usage.model} · {result.usage.api_calls} appel(s) · {result.usage.total_tokens??"?"} tokens. Les interprétations restent à vérifier. {privacyNotice(ai)}</p>
     {result.warning&&<p>{result.warning} {again}</p>}
     {tables.map(([name,t])=><article key={name} className="my-3 border-t border-border pt-2">
       <strong>{name} · {t.rows} lignes</strong>
       <p>{t.unit.description}</p>
-      {t.reading&&<p>Entité proposée par Qwen · {t.reading.entity}</p>}
+      {t.reading&&<p>Entité proposée par l’IA · {t.reading.entity}</p>}
       <p>Clés individuelles candidates · {t.unit.keys.join(", ")||"aucune"}</p>
       <p>Références · {t.unit.references.join(", ")||"aucune"}</p>
       <p>Dimensions · {[...t.unit.dates,...t.unit.dimensions].join(", ")||"—"}</p>

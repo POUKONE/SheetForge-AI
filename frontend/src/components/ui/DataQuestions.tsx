@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Send, RotateCcw, LoaderCircle } from "lucide-react";
 import type { SheetProfile } from "../../types/workbook";
 import { upload } from "../../services/api";
+import { aiLabel, privacyNotice, useAI } from "../../hooks/useAI";
 
 type Answer = {
   commentary?: string[];
@@ -98,6 +99,7 @@ function Conversation({file, sheets, headerRow}: Props) {
   const [input,setInput] = useState("");
   const [mode,setMode] = useState<"auto"|"qwen">("auto");
   const [busy,setBusy] = useState(false);
+  const ai = useAI(busy);
   const log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const history = [...turns].reverse();
@@ -195,10 +197,11 @@ function Conversation({file, sheets, headerRow}: Props) {
             onChange={e=>setMode(e.target.value==="qwen"?"qwen":"auto")}
             className="ml-2 rounded-lg border border-border bg-white px-2 py-1">
             <option value="auto">Auto</option>
-            <option value="qwen">Qwen local</option>
+            <option value="qwen">{ai ? aiLabel(ai) : "IA"}</option>
           </select>
         </label>
-        <span className="text-muted">{mode==="auto"?"Qwen si nécessaire":"Priorité au modèle local"}</span>
+        <span className="text-muted">{mode==="auto"?(ai?ai.name:"IA")+" si nécessaire":"Priorité à "+aiLabel(ai)}</span>
+        {ai?.hosted && ai.limit !== null && <span className="ml-auto text-muted">{ai.used} / {ai.limit} appels IA aujourd’hui</span>}
       </div>
       {previous&&<div className="mb-2 break-words rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
         <b>Contexte · {previous.worksheet}</b><br/>{previous.label}
@@ -220,7 +223,7 @@ function Conversation({file, sheets, headerRow}: Props) {
         <button disabled={busy || !input.trim()} aria-label="Envoyer" type="submit"
           className="rounded-xl bg-primary p-3 text-white disabled:opacity-40"><Send size={20}/></button>
       </form>
-    <p className="mt-2 text-xs text-muted">Lecture seule · Les références renvoient aux lignes Excel.</p>
+    <p className="mt-2 text-xs text-muted">Lecture seule · Les références renvoient aux lignes Excel. {privacyNotice(ai)}</p>
     </div>
   </>;
 }

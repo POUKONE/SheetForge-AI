@@ -2,7 +2,7 @@ import os
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.app.api.auth import current_user
+from backend.app.api.auth import remember_account
 from backend.app.api.upload import router as upload_router
 
 from backend.app.api.chat import router as chat_router
@@ -56,7 +56,7 @@ def health_check():
     }
 
 # L'analyse et l'assistant exigent un compte.
-signed_in = [Depends(current_user)]
+signed_in = [Depends(remember_account)]
 app.include_router(upload_router, dependencies=signed_in)
 app.include_router(chat_router, dependencies=signed_in)
 app.include_router(simulation_router, dependencies=signed_in)

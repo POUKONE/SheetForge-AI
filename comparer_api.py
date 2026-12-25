@@ -22,6 +22,8 @@ from types import SimpleNamespace
 import requests
 from dotenv import load_dotenv
 
+from backend.app.agents.provider import gemini_body, gemini_read, is_map, restore, strict
+
 ROOT=Path(__file__).resolve().parent
 DEMO=ROOT/"frontend/public/demo/SheetForge_Demo_V6.xlsx"
 REPORT=ROOT/"temp/comparaison_api.json"
@@ -41,59 +43,6 @@ PROVIDERS={
 }
 
 
-# --- Schemas: hosted APIs need closed objects with every property required ---
-
-LIMITS=("maxLength","minLength","maxItems","minItems","minimum","maximum")
-
-
-def is_map(s):
-    return s.get("type")=="object" and isinstance(s.get("additionalProperties"),dict)
-
-
-def nullable(s):
-    return s.get("type")=="null" or any(nullable(x) for x in s.get("anyOf",[]))
-
-
-def strict(s):
-    """Same meaning, in the subset shared by all providers."""
-    out={k:s[k] for k in ("type","enum","const","$ref") if k in s}
-    if is_map(s):
-        pair={"key":{"type":"string"},"value":strict(s["additionalProperties"])}
-        out=dict(type="array",items=dict(type="object",properties=pair,required=["key","value"],additionalProperties=False))
-    elif s.get("type")=="object":
-        needed=s.get("required",[])
-        out["properties"]={}
-        for name,p in s.get("properties",{}).items():
-            q=strict(p)
-            out["properties"][name]=q if name in needed or nullable(p) else {"anyOf":[q,{"type":"null"}]}
-        out.update(required=list(out["properties"]),additionalProperties=False)
-    if "items" in s:
-        out["items"]=strict(s["items"])
-    if "anyOf" in s:
-        out["anyOf"]=[strict(x) for x in s["anyOf"]]
-    if "$defs" in s:
-        out["$defs"]={k:strict(v) for k,v in s["$defs"].items()}
-    limits=[f"{k}={s[k]}" for k in LIMITS if k in s]
-    if limits and "$ref" not in out:
-        out["description"]=", ".join(limits)
-    return out
-
-
-def restore(value,s,root):
-    """Back to the shape the application validates."""
-    if "$ref" in s:
-        s=root["$defs"][s["$ref"].split("/")[-1]]
-    if is_map(s) and isinstance(value,list):
-        return {x["key"]:x["value"] for x in value}
-    if s.get("type")=="object" and isinstance(value,dict):
-        props=s.get("properties",{})
-        return {k:restore(v,props.get(k,{}),root) for k,v in value.items()
-                if v is not None or k not in props or nullable(props[k])}
-    if s.get("type")=="array" and isinstance(value,list):
-        return [restore(v,s.get("items",{}),root) for v in value]
-    return value
-
-
 # --- Providers ---
 
 def build(name,ollama,reasoning):
@@ -105,12 +54,7 @@ def build(name,ollama,reasoning):
     room=ollama["options"]["num_predict"]+(4000 if reasoning else 300)
     messages=ollama["messages"]
     if name=="gemini":
-        # Thinking cannot be switched off and counts as output, so it gets extra room.
-        config=dict(responseMimeType="application/json",responseJsonSchema=schema,maxOutputTokens=room+700,
-                    thinkingConfig={"thinkingLevel":"LOW" if reasoning else "MINIMAL"})
-        turns=[dict(role="model" if m["role"]=="assistant" else "user",parts=[{"text":m["content"]}]) for m in messages[1:]]
-        return {"x-goog-api-key":key},dict(systemInstruction={"parts":[{"text":messages[0]["content"]}]},
-                                           contents=turns,generationConfig=config)
+        return {"x-goog-api-key":key},gemini_body(ollama,room,"LOW" if reasoning else "MINIMAL")
     if name=="anthropic":
         body=dict(model=p["model"],max_tokens=room,system=messages[0]["content"],messages=messages[1:],
                   thinking={"type":"adaptive"} if reasoning else {"type":"disabled"},
@@ -130,11 +74,7 @@ def build(name,ollama,reasoning):
 def read(name,data):
     """Text, input tokens, output tokens, truncated."""
     if name=="gemini":
-        u=data["usageMetadata"]
-        answer=(data.get("candidates") or [{}])[0]
-        text="".join(b.get("text","") for b in answer.get("content",{}).get("parts",[]) if not b.get("thought"))
-        return (text,u.get("promptTokenCount",0),u.get("candidatesTokenCount",0)+u.get("thoughtsTokenCount",0),
-                answer.get("finishReason")=="MAX_TOKENS")
+        return gemini_read(data)
     u=data["usage"]
     if name=="anthropic":
         text="".join(b["text"] for b in data["content"] if b["type"]=="text")
@@ -302,8 +242,8 @@ def measure(name,args):
     """One provider, in its own process."""
     sys.stdout.reconfigure(encoding="utf8")
     load_dotenv(ROOT/".env")
-    # The application only accepts a local Qwen name. No Ollama call leaves this script.
-    os.environ.update(OLLAMA_BASE_URL="http://127.0.0.1:11434",OLLAMA_MODEL="qwen2.5:7b")
+    # The local setting sends every call through the gateway. No Ollama call leaves this script.
+    os.environ.update(SHEETFORGE_AI="qwen",OLLAMA_BASE_URL="http://127.0.0.1:11434",OLLAMA_MODEL="qwen2.5:7b")
     from fastapi import HTTPException
     from fastapi.testclient import TestClient
     from backend.app.agents import context_model,qwen_analysis

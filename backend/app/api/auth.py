@@ -7,6 +7,8 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 
+from backend.app.agents.provider import account
+
 log=logging.getLogger("uvicorn.error")
 bearer=HTTPBearer(auto_error=False,description="Jeton d’accès Supabase")
 ALGORITHMS=["ES256","RS256"]
@@ -43,3 +45,8 @@ def current_user(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
     except jwt.PyJWTError as exc:
         raise HTTPException(401,"Session expirée ou invalide. Reconnecte-toi.") from exc
     return {"id":claims["sub"],"email":claims.get("email") or ""}
+
+
+async def remember_account(user=Depends(current_user)):
+    """Tell the AI layer whose quota is used. Async, so the value reaches the route."""
+    account.set(str(user["id"]))

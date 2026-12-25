@@ -1,4 +1,4 @@
-"""Local Qwen plans. All figures come from the read-only SheetForge engine."""
+"""Plans proposed by local Qwen, or by Gemini when the server is set to it. All figures come from the read-only SheetForge engine."""
 import json
 import os
 import unicodedata
@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import requests
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from .provider import AIRefusal, ask_gemini, gemini_key, hosted, model_name
 from .ollama_client import OLLAMA_MODEL, OLLAMA_TIMEOUT, OLLAMA_BASE_URL
 from ..services.dialogue import norm
 from ..services.query_engine import Plan
@@ -75,12 +76,16 @@ def resolve(sheets,p):
 def failure(code,reason,usage,start):
     headers={"X-SheetForge-Calls":str(usage["api_calls"]),
              "X-SheetForge-Tokens":str(usage["total_tokens"]) if usage["total_tokens"] is not None else "unknown",
-             "X-SheetForge-Model":OLLAMA_MODEL,
+             "X-SheetForge-Model":usage["model"],
              "X-SheetForge-Ms":str(round((time.monotonic()-start)*1000))}
     return HTTPException(code,reason,headers=headers)
 
 
 def local_config():
+    """Check the settings before any call."""
+    if hosted():
+        gemini_key()
+        return
     url=urlparse(OLLAMA_BASE_URL)
     if (url.scheme not in ("http","https") or url.hostname not in ("127.0.0.1","localhost","::1")
             or url.username or url.password or url.path or url.query or url.fragment):
@@ -165,7 +170,10 @@ def validate_steps(sheets,question,steps,previous=None):
 
 
 def analyze(sheets,selected,question,previous=None):
-    local_config()
+    try:
+        local_config()
+    except AIRefusal as exc:
+        raise HTTPException(503,str(exc)) from exc
     data=context(sheets,selected,question,previous)
     start=time.monotonic()
     fmt=schema_for(sheets)
@@ -175,30 +183,35 @@ def analyze(sheets,selected,question,previous=None):
         ctx=4096
     if ctx not in (4096,8192):
         ctx=4096
-    if len(json.dumps(data,ensure_ascii=False))>8000 and ctx==4096:
+    if len(json.dumps(data,ensure_ascii=False))>8000 and ctx==4096 and not hosted():
         raise HTTPException(422,"Schéma volumineux. Réduis le classeur ou configure SHEETFORGE_NUM_CTX=8192 si la mémoire le permet.")
     messages=[{"role":"system","content":SYSTEM},{"role":"user","content":json.dumps(data,ensure_ascii=False)}]
-    usage={"model":OLLAMA_MODEL,"api_calls":0,"total_tokens":0}
+    usage={"model":model_name(OLLAMA_MODEL),"api_calls":0,"total_tokens":0}
     for attempt in range(2):
         payload={"model":OLLAMA_MODEL,"stream":False,"format":fmt,
                  "options":{"temperature":0,"num_predict":720,"num_ctx":ctx},"messages":messages.copy()}
         usage["api_calls"]+=1
         try:
-            response=requests.post(OLLAMA_BASE_URL+"/api/chat",json=payload,
-                                   timeout=(3,min(120,max(1,OLLAMA_TIMEOUT))),allow_redirects=False)
+            timeout=(3,min(120,max(1,OLLAMA_TIMEOUT)))
+            response=(ask_gemini(payload,timeout) if hosted() else
+                      requests.post(OLLAMA_BASE_URL+"/api/chat",json=payload,timeout=timeout,allow_redirects=False))
             if response.status_code==404:
                 usage["total_tokens"]=None
                 raise failure(503,"Modèle absent. Lance ollama pull "+OLLAMA_MODEL,usage,start)
             response.raise_for_status()
         except requests.RequestException as exc:
             usage["total_tokens"]=None
-            raise failure(503,"Qwen indisponible. Vérifie Ollama et le modèle "+OLLAMA_MODEL+".",usage,start) from exc
+            if isinstance(exc,AIRefusal):
+                usage["api_calls"]-=1
+            reason=(str(exc) if isinstance(exc,AIRefusal) else "Gemini ne répond pas. Réessaie dans un instant." if hosted()
+                    else "Qwen indisponible. Vérifie Ollama et le modèle "+OLLAMA_MODEL+".")
+            raise failure(503,reason,usage,start) from exc
         try:
             raw=None
             result=None
             result=response.json()
             if not isinstance(result,dict):
-                raise ValueError("Réponse Ollama invalide.")
+                raise ValueError("Réponse du modèle invalide.")
             counts=[result.get(k) for k in ("prompt_eval_count","eval_count")]
             usage["total_tokens"]=(usage["total_tokens"]+sum(counts) if usage["total_tokens"] is not None
                                    and all(type(t) is int for t in counts) else None)
@@ -223,7 +236,7 @@ def analyze(sheets,selected,question,previous=None):
             continue
         usage["duration_ms"]=round((time.monotonic()-start)*1000)
         for a in answers:
-            a['sources'].append("Interprétation de "+OLLAMA_MODEL+" · calcul local en lecture seule.")
+            a['sources'].append("Interprétation de "+usage["model"]+" · calcul local en lecture seule.")
         first=answers[0]
         if len(answers)>1:
             first['additional']=answers[1:]

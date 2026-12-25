@@ -7,6 +7,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 
+import { aiLabel, useAI } from "../../hooks/useAI";
 import type { ChatMessage } from "../../types/agent";
 
 
@@ -25,6 +26,7 @@ function AIBuilder({
   onSend,
 }: AIBuilderProps) {
 
+  const ai = useAI();
   const [input, setInput] = useState("");
 
   const conversationRef = useRef<HTMLDivElement>(null);
@@ -89,7 +91,7 @@ function AIBuilder({
             text-primary
           "
         >
-          Local AI
+          {ai ? aiLabel(ai) : "IA"}
         </span>
       </div>
 

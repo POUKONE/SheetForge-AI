@@ -41,6 +41,14 @@ One-time setup:
 
 App ownership is stored in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB` to move it). Back it up together with `~/.sheetforge/apps`. An app created before accounts existed offers **Rattacher à mon compte** when a signed-in user opens its link. In production, set `SHEETFORGE_ORIGINS` to the frontend address and `VITE_API_URL` to the backend address.
 
+## Choosing the AI
+`SHEETFORGE_AI` in `.env` selects the model for the whole server. Restart the backend after a change.
+
+- `qwen` (default): local Qwen through Ollama. Nothing leaves the machine, and calls are not limited.
+- `gemini`: Gemini 3.5 Flash-Lite, with `GEMINI_API_KEY` in `.env`. Each account gets `SHEETFORGE_AI_DAILY_LIMIT` calls per UTC day (50 by default). Calls that Gemini refuses are not counted. Direct calculations keep working when the quota is used.
+
+With Gemini, sheet and column names, questions, computed results and some cell values are sent to Google. The Excel file is not. The interface says so. Google may review data sent through its free tier, so keep it for demos with fictional data. Real users in the EEA, Switzerland or the UK require the paid service. In both cases Python checks the plan and computes every figure.
+
 ## Judge walkthrough
 1. Upload SheetForge_Demo_V6.xlsx, then sign in or create an account when asked. Expand **Lecture métier**. Two sites have four readings. Site_ID repeats and points to Sites.Code_Site.
 2. Select **Continuer vers l’analyse**, then **Préparer mon application**. Name it Energy Monitor. Keep original module names. In Sites retain Code_Site and Region only. In Releves keep all five fields. Choose Somme, Energie and Alerte for the chart. Keep editing disabled.

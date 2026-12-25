@@ -459,12 +459,12 @@ def investigate(sheets,report,q,preferred,previous,use_ai=True):
             lines=[lines[i] for i in indices if 0<=i<len(lines)]
             check=explanation.check.strip()
             if re.fullmatch(r"(?:Les |La |Le |Est-ce |Y a-t-il |Quels? |Quelles? |Avez-vous |Peut-on )[^\d<>?!:;\n]+\?",check):
-                notes.append("À vérifier avec Qwen · "+check)
+                notes.append(f"À vérifier avec {ai.name} · "+check)
         a=brief("Analyse · "+p.sheet,lines+notes+sources)
         concordant=not differences(p,guess)
         a["study"]={"plan":p.model_dump(),"months":months,
                     "interpreted":accepted,
-                    "origin":"Qwen + validation Python" if concordant else "Python",
+                    "origin":ai.name+" + validation Python" if concordant else "Python",
                     "model_plan":guess.model_dump() if guess else None}
         a["diagnostic"]={"attempts":attempts,"calls":ai.trace,
                          "interpretation":"observations sélectionnées" if accepted else

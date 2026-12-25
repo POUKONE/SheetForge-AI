@@ -156,7 +156,7 @@ def explain_checked(answer,hybrid):
         facts.insert(0,facts.pop(result.lead))
     answer["commentary"]=facts+["À vérifier · "+checks[result.question if good else 0]]
     answer["usage"]=ai.usage
-    answer["reading_origin"]="Qwen · faits vérifiés" if good else "Explication locale"
+    answer["reading_origin"]=ai.name+" · faits vérifiés" if good else "Explication locale"
     if hybrid:
         if result and not good:
             ai.diagnostic["status"]="invalid_index"
@@ -164,12 +164,13 @@ def explain_checked(answer,hybrid):
         if not good:
             code=ai.diagnostic.get("status")
             answer["ai_notice"]={
-                "timeout":f"Qwen n’a pas répondu dans le délai de lecture de {ai.diagnostic.get('timeout_s')} s.",
-                "connection_error":"Connexion à Ollama impossible.",
+                "timeout":f"{ai.name} n’a pas répondu dans le délai de lecture de {ai.diagnostic.get('timeout_s')} s.",
+                "connection_error":"Connexion à "+("Ollama" if ai.name=="Qwen" else ai.name)+" impossible.",
                 "http_error":"Ollama a renvoyé HTTP "+str(ai.diagnostic.get("http_status"))+".",
                 "config":"Vérifie le modèle et l’adresse locale d’Ollama.",
-                "token_limit":"La réponse de Qwen est tronquée."
-            }.get(code,"Réponse de Qwen non vérifiable.")
+                "token_limit":f"La réponse de {ai.name} est tronquée."
+            }.get(code,f"Réponse de {ai.name} non vérifiable.")
+            answer["ai_notice"]=ai.diagnostic.get("message") or answer["ai_notice"]
 
     return answer
 
@@ -203,7 +204,7 @@ def suggest(question,p,f,roles,months,hybrid):
         "Choisis la reformulation la plus proche de la relance. Renvoie son indice à partir de zéro, ou -1 si aucune ne convient. Ne propose aucune modification de données.",
         {"relance":question,"operation":p.operation,"mesure":p.column,"choix":options},48)
     if choice and 0<=choice.choice<len(options):
-        answer=clarify("Qwen propose cette lecture de ta demande. Est-ce bien le calcul à effectuer ?",[options[choice.choice]])
+        answer=clarify(ai.name+" propose cette lecture de ta demande. Est-ce bien le calcul à effectuer ?",[options[choice.choice]])
     else:
         answer=clarify("Quel élément veux-tu changer dans le dernier calcul ? Précise une valeur, une mesure ou un mois.")
     answer["usage"]=ai.usage

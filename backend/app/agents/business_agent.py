@@ -3,6 +3,7 @@ import re
 from decimal import Decimal
 
 from backend.app.agents.ollama_client import OLLAMA_MODEL, ask_ollama
+from backend.app.agents.provider import model_name
 from backend.app.schemas.agent import AgentRequest, AgentResponse
 
 NUMBER = re.compile(r"(?<![\w.,+\-])[+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?!\d|[.,]\d)")
@@ -56,7 +57,7 @@ def process_business_request(request: AgentRequest, rule=None, language="auto") 
     else:
         message = ("Je peux expliquer une règle ou simuler un seuil." if fr
                    else "I can explain a rule or preview a threshold change.")
-    return AgentResponse(model=OLLAMA_MODEL, message=message, action=action,
+    return AgentResponse(model=model_name(OLLAMA_MODEL), message=message, action=action,
                          current_threshold=current, proposed_threshold=proposed,
                          rule_source=request.rule_source, requires_human_review=action == "change_threshold",
                          usage=usage)

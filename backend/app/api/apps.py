@@ -19,7 +19,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from .auth import current_user
+from .auth import current_user, remember_account
 from .simulation import _read_rule, SUPPORTED_OPERATORS
 from ..services import owners
 from ..services.catalog import catalog
@@ -480,7 +480,7 @@ class ExploreRequest(Strict):
     explain:bool=False
 
 
-@router.post("/explore")
+@router.post("/explore",dependencies=[Depends(remember_account)])
 def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
     from ..services.exploration import explore, interpret
     with session(x_app_key) as (db,spec,version):

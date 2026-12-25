@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {Printer,Sparkles,ArrowRight} from "lucide-react";
 import {call,format as f,type Module} from "./model";
+import {privacyNotice,useAI} from "../hooks/useAI";
 import "./analytics.css";
 
 type N=number|null;
@@ -38,6 +39,7 @@ function ChangeTable({a}:{a:Study}){
 }
 
 export default function Analytics({m,index,appKey,version,q,category,ask}:Props){
+  const server=useAI();
   const numbers=m.fields.filter(x=>x.role==="mesure").map(x=>x.name);
   const dates=m.fields.filter(x=>x.kind==="date").map(x=>x.name);
   const dimensions=m.fields.filter(x=>x.role!=="mesure"&&x.kind!=="date").map(x=>x.name);
@@ -94,8 +96,9 @@ export default function Analytics({m,index,appKey,version,q,category,ask}:Props)
         <button onClick={()=>window.print()}><Printer size={16}/> Imprimer / PDF</button></div>
         <p>{m.sheet} · {a.n} fiches · {category?m.group+" = "+category:"Toutes catégories"}{q&&" · Recherche "+q}. Les mois sélectionnés concernent uniquement la comparaison. Les autres résultats couvrent toutes les périodes filtrées.</p>
         <ul>{a.facts.map((s,i)=><li key={i}>{s}</li>)}</ul>
-        <div className="sf-tabs"><button className="primary" disabled={pending} onClick={explain}><Sparkles size={16}/>{pending?"Lecture en cours…":"Prioriser avec Qwen"}</button>
+        <div className="sf-tabs"><button className="primary" disabled={pending} onClick={explain}><Sparkles size={16}/>{pending?"Lecture en cours…":"Prioriser avec "+(server?.name??"l’IA")}</button>
         <button onClick={ask}>Ouvrir le chat</button></div>
+        {server?.hosted&&<p>{privacyNotice(server)}</p>}
         {aiError&&<p role="alert">{aiError}</p>}
         {ai&&<div className="a63-focus">{ai.selected?<><b>Lecture prioritaire · {ai.usage.model}</b>
           {ai.selected.facts.map((s,i)=><p key={i}>{s}</p>)}<b>{ai.selected.question}</b></>:<p>Lecture IA indisponible ou non vérifiable. Les constats calculés restent disponibles.</p>}

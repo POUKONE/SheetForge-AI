@@ -1,5 +1,6 @@
 """Which account owns which local application. Accounts themselves live in Supabase."""
 from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import sqlite3
@@ -18,6 +19,7 @@ def store():
         path.touch(mode=0o600)
     with closing(sqlite3.connect(path,timeout=10)) as db,db:
         db.execute("CREATE TABLE IF NOT EXISTS apps(key TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,created REAL NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS ai_calls(user_id TEXT,day TEXT,calls INTEGER NOT NULL,PRIMARY KEY(user_id,day))")
         yield db
 
 
@@ -42,3 +44,33 @@ def user_apps(user_id):
     with store() as db:
         return [dict(key=k,title=t,created=c) for k,t,c in
                 db.execute("SELECT key,title,created FROM apps WHERE user_id=? ORDER BY created DESC",(user_id,))]
+
+
+# --- Calls to a hosted model, per account and per UTC day ---
+
+def today():
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def take_call(user_id,limit):
+    """Reserve one call before making it. Return its day, or None when the quota is used."""
+    if limit<1:
+        return None
+    day=today()
+    with store() as db:
+        db.execute("DELETE FROM ai_calls WHERE day<?",(day,))
+        # One statement, so simultaneous requests cannot go over the limit.
+        taken=db.execute("INSERT INTO ai_calls VALUES (?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?",
+                         (str(user_id),day,limit)).rowcount
+    return day if taken==1 else None
+
+
+def give_back(user_id,day):
+    with store() as db:
+        db.execute("UPDATE ai_calls SET calls=calls-1 WHERE user_id=? AND day=? AND calls>0",(str(user_id),day))
+
+
+def calls_today(user_id):
+    with store() as db:
+        found=db.execute("SELECT calls FROM ai_calls WHERE user_id=? AND day=?",(str(user_id),today())).fetchone()
+    return found[0] if found else 0

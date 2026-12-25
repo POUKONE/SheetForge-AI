@@ -1,6 +1,11 @@
 """Most tests exercise calculations, so they run signed in. Tests that call
 isolate_accounts() get the real authentication instead."""
+import os
+
 import pytest
+
+# Whatever .env says, tests never reach a hosted model.
+os.environ["SHEETFORGE_AI"]="qwen"
 
 from backend.app.api.auth import current_user
 from backend.app.main import app

@@ -5,6 +5,7 @@ import requests
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
+from backend.app.agents.provider import AIRefusal, ask_gemini, hosted
 from backend.app.agents.prompts import SYSTEM_PROMPT
 
 from backend.app.schemas.agent import (
@@ -69,10 +70,14 @@ def ask_ollama(
 
     try:
 
-        response = requests.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json=payload,
-            timeout=OLLAMA_TIMEOUT,
+        response = (
+            ask_gemini(payload, OLLAMA_TIMEOUT)
+            if hosted()
+            else requests.post(
+                f"{OLLAMA_BASE_URL}/api/chat",
+                json=payload,
+                timeout=OLLAMA_TIMEOUT,
+            )
         )
 
         response.raise_for_status()
@@ -104,16 +109,20 @@ def ask_ollama(
 
         return decision, usage
 
+    except AIRefusal as error:
+
+        raise OllamaError(str(error)) from error
+
     except requests.exceptions.Timeout as error:
 
         raise OllamaError(
-            "The local AI model timed out."
+            "The AI model timed out."
         ) from error
 
     except requests.exceptions.ConnectionError as error:
 
         raise OllamaError(
-            "Unable to connect to Ollama."
+            "Unable to connect to the AI model."
         ) from error
 
     except requests.exceptions.HTTPError as error:
@@ -132,5 +141,5 @@ def ask_ollama(
     except requests.exceptions.RequestException as error:
 
         raise OllamaError(
-            "Communication with Ollama failed."
+            "Communication with the AI model failed."
         ) from error

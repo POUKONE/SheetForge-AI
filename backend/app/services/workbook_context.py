@@ -156,7 +156,7 @@ def answer(report,message,preferred=None):
     lines=[]
     if domain:
         if summary["model_title"]:
-            lines.append("Hypothèse Qwen · "+summary["model_title"])
+            lines.append("Hypothèse de l’IA · "+summary["model_title"])
         lines.append("Lecture des données · "+summary["title"])
         if summary["mixed"]:
             lines.extend(summary["basis"])
