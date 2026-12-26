@@ -26,6 +26,7 @@ from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
 from ..services.excel_reader import read_excel_file, MAX_FILE_SIZE, MAX_ROWS
+from ..services.names import linked_names, naming, searching
 from ..services.records import numeric, personal, safe
 from ..services.dialogue import norm
 
@@ -133,8 +134,13 @@ def propose(name,content,header,about=None):
     modules.sort(key=lambda m:(not m.get("useful",True),m["sheet"]!=context["focus"]))
     if about and not any(m.get("useful") for m in modules):
         modules[0]["useful"]=True
+    links=[]
+    for e in report["links"]:
+        if e["status"]=="verified":
+            parent=next((m for m in modules if m["sheet"]==e["parent"]),None)
+            links.append({**e,"name":naming(e["parent"],parent["fields"],e["target"]) if parent else None})
     title=(about["title"] if about else "") or context["model_title"] or (context["title"] if context["focus"] else Path(name).stem)
-    return dict(title=title[:120],about=about["description"] if about else "",modules=modules,links=[e for e in report["links"] if e["status"]=="verified"]),frames
+    return dict(title=title[:120],about=about["description"] if about else "",modules=modules,links=links),frames
 
 
 def compile_app(plan,proposal):
@@ -310,9 +316,11 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         m=module(spec,index)
         base=" FROM records WHERE module=?"
         args=[index]
+        names=linked_names(db,spec,index,expr)
         if q.strip():
-            base+=" AND instr(search,?)>0"
-            args.append(norm(q))
+            clause,values=searching(db,m,names,q,expr)
+            base+=clause
+            args+=values
         group=f"coalesce(CAST({expr(m,m['group'])} AS TEXT),'(vide)')" if m["group"] else None
         options=[]
         if group:
@@ -335,6 +343,10 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         if not -1<=sort<len(m["fields"]):
             fail("Colonne de tri inconnue.")
         order=expr(m,m["fields"][sort]["name"]) if sort>=0 else "id"
+        if sort>=0 and m["fields"][sort]["name"] in names:
+            shown=names[m["fields"][sort]["name"]][1]
+            db.create_function("sf_name",1,lambda v:norm(shown.get(v,v or "")),deterministic=True)
+            order=f"sf_name(CAST({order} AS TEXT))"
         order+=(" DESC" if descending else " ASC")+",id"
         metric="count(*)"
         valid="count(*)"
@@ -350,7 +362,21 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         dashboard.update(periods=periods,date=date_field)
         rows=[dict(id=i,source=s,values=json.loads(data)) for i,s,data in db.execute(
             "SELECT id,source,data"+base+f" ORDER BY {order} LIMIT 25 OFFSET ?",[*args,page*25])]
-        return dict(dashboard=dashboard,total=total,value=value,filled=filled,rows=rows,bars=bars,options=options,version=version)
+        # Codes stay in the rows and the filter. Only what is displayed uses the names.
+        def rename(items,key):
+            known=names[key][1] if key in names else {}
+            return [{**x,"name":known.get(x["name"],x["name"])} for x in items]
+        dashboard["distribution"]=rename(dashboard["distribution"],m["group"])
+        dashboard["breakdown"]=rename(dashboard["breakdown"],dashboard["dimension"])
+        bars=rename(bars,m["group"])
+        used={}
+        for i,f in enumerate(m["fields"]):
+            if f["name"] in names:
+                known=names[f["name"]][1]
+                codes={str(r["values"][i]) for r in rows}|(set(options) if f["name"]==m["group"] else set())
+                used[f["name"]]={c:known[c] for c in codes if c in known}
+        options.sort(key=lambda c:norm(used.get(m["group"],{}).get(c,c)))
+        return dict(dashboard=dashboard,total=total,value=value,filled=filled,rows=rows,bars=bars,options=options,names=used,version=version)
 
 
 class Change(Strict):
@@ -525,15 +551,18 @@ def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
         columns=[expr(m,k) if k else "NULL" for k in (req.measure,req.other,req.group,req.date)]
         sql="SELECT id,source,"+",".join(columns)+" FROM records WHERE module=?"
         args=[req.index]
+        names=linked_names(db,spec,req.index,expr)
+        naming_column,shown=names.get(req.group,("",{}))
         if req.q.strip():
-            sql+=" AND instr(search,?)>0"
-            args.append(norm(req.q))
+            clause,values=searching(db,m,names,req.q,expr)
+            sql+=clause
+            args+=values
         if req.category:
             if not m["group"]:
                 fail("Catégorie absente.")
             sql+=" AND coalesce(CAST("+expr(m,m["group"])+" AS TEXT),'(vide)')=?"
             args.append(req.category)
-        points=[(i,s,x,y,str(g) if g is not None else "(vide)",month_key(d))
+        points=[(i,s,x,y,shown.get(str(g),str(g)) if g is not None else "(vide)",month_key(d))
                 for i,s,x,y,g,d in db.execute(sql,args)]
     try:
         report=explore(points,req,req.agg,req.measure,req.group,req.other,req.date)
@@ -541,5 +570,5 @@ def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
     except (ValueError,OverflowError):
         fail("Valeurs trop grandes pour un calcul fiable.")
     if req.explain:
-        return interpret(report,spec,m,points if personal(req.group) else ())
+        return interpret(report,spec,m,points if personal(req.group) or personal(naming_column) else ())
     return report

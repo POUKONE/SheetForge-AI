@@ -4,10 +4,12 @@ export type Value=string|number|boolean|null;
 export type Field={name:string;meaning?:string;unit?:string;kind:string;role:string;distinct:number;key:boolean;formula:boolean;replacements:number;
   rule:null|{input:string;operator:string;current_threshold:number;true_value:string;false_value:string}};
 export type Module={sheet:string;title:string;grain:string;fields:Field[];measure:string;group:string;agg:"count"|"sum"|"mean";editable:boolean};
-export type Proposal={title:string;about:string;modules:(Omit<Module,"title"|"agg">&{title?:string;agg?:Module["agg"];role?:string;useful?:boolean;rows:number;unresolved:number})[];links:{sheet:string;key:string;parent:string;target:string;label:string}[]};
+export type Proposal={title:string;about:string;modules:(Omit<Module,"title"|"agg">&{title?:string;agg?:Module["agg"];role?:string;useful?:boolean;rows:number;unresolved:number})[];links:{sheet:string;key:string;parent:string;target:string;label:string;name?:string|null}[]};
 export type AppInfo={title:string;about?:string;version:number;modules:Module[];links:{child:number;parent:number;label:string}[]};
+/** Readable names of linked codes, by column: {Code_Magasin:{M01:"Lyon"}}. */
+export type Names=Record<string,Record<string,string>>;
 export type Row={id:number;source:number|null;values:Value[]};
-export type Listing={total:number;value:number|null;filled:number;rows:Row[];bars:{name:string;value:number|null}[];options:string[];version:number};
+export type Listing={total:number;value:number|null;filled:number;rows:Row[];bars:{name:string;value:number|null}[];options:string[];names?:Names;version:number};
 export class ApiError extends Error{
   status:number;
   constructor(message:string,status:number){super(message);this.status=status}
@@ -25,3 +27,4 @@ export async function call<T>(key:string,path:string,method="GET",payload?:unkno
 }
 export const format=(n:number|null)=>n===null?"—":new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2}).format(n);
 export const print=(v:Value)=>v===null?"—":typeof v==="boolean"?(v?"Oui":"Non"):String(v);
+export const named=(names:Names|undefined,field:string,v:Value)=>names?.[field]?.[String(v)]??print(v);

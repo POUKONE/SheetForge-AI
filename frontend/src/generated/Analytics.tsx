@@ -16,7 +16,7 @@ type Study={
   coefficient:N;pairs:number;scenario:null|{above:number;total:number;threshold:number};
 };
 type Reading={text?:string|null;notice?:string|null;selected:null|{facts:string[];question:string};usage:{api_calls:number;total_tokens:N;model:string}};
-type Props={m:Module;appKey:string;index:number;version:number;q:string;category:string;ask:()=>void};
+type Props={m:Module;appKey:string;index:number;version:number;q:string;category:string;categoryName:string;ask:()=>void};
 const pct=(v:N)=>v===null?"—":f(v)+" %";
 const sign=(v:N)=>v!==null&&v>0?"+"+f(v):f(v);
 
@@ -38,7 +38,7 @@ function ChangeTable({a}:{a:Study}){
   </>;
 }
 
-export default function Analytics({m,index,appKey,version,q,category,ask}:Props){
+export default function Analytics({m,index,appKey,version,q,category,categoryName,ask}:Props){
   const server=useAI();
   const numbers=m.fields.filter(x=>x.role==="mesure").map(x=>x.name);
   const dates=m.fields.filter(x=>x.kind==="date").map(x=>x.name);
@@ -94,7 +94,7 @@ export default function Analytics({m,index,appKey,version,q,category,ask}:Props)
     {error?<p role="alert">{error}</p>:!a?<p role="status">Analyse des fiches en cours…</p>:!a.n?<p>Aucun résultat. Modifiez la recherche ou le filtre.</p>:<>
       <section className="sf-dark a63-summary"><div className="sf-row"><h3>Constats vérifiables</h3>
         <button onClick={()=>window.print()}><Printer size={16}/> Imprimer / PDF</button></div>
-        <p>{m.sheet} · {a.n} fiches · {category?m.group+" = "+category:"Toutes catégories"}{q&&" · Recherche "+q}. Les mois sélectionnés concernent uniquement la comparaison. Les autres résultats couvrent toutes les périodes filtrées.</p>
+        <p>{m.sheet} · {a.n} fiches · {category?m.group+" = "+categoryName:"Toutes catégories"}{q&&" · Recherche "+q}. Les mois sélectionnés concernent uniquement la comparaison. Les autres résultats couvrent toutes les périodes filtrées.</p>
         <ul>{a.facts.map((s,i)=><li key={i}>{s}</li>)}</ul>
         <div className="sf-tabs"><button className="primary" disabled={pending} onClick={explain}><Sparkles size={16}/>{pending?"Lecture en cours…":"Expliquer avec "+(server?.name??"l’IA")}</button>
         <button onClick={ask}>Ouvrir le chat</button></div>

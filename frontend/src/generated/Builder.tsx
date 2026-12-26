@@ -46,6 +46,8 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
     (!f.rule||!d.fields.includes(f.rule.input)||!proposal.modules.find(m=>m.sheet===d.sheet)?.fields.some(a=>a.name===f.rule?.input&&!a.formula&&a.kind==="number"))));
   const invalid=!!frozen.length||chosen.some(d=>!d.fields.length||!d.title.trim()||(d.agg!=="count"&&!d.measure));
   const links=proposal?.links.filter(l=>chosen.some(d=>d.sheet===l.sheet&&d.fields.includes(l.key))&&chosen.some(d=>d.sheet===l.parent&&d.fields.includes(l.target)));
+  const kept=(sheet:string,field:string)=>chosen.some(d=>d.sheet===sheet&&d.fields.includes(field));
+  const unnamed=proposal?.links.filter(l=>l.name&&kept(l.sheet,l.key)&&!(kept(l.parent,l.target)&&kept(l.parent,l.name)));
   return <section className="sf6 sf-builder">
     <div className="sf-row"><div><small><Layers size={15}/> CRÉATION D’APPLICATION</small><h2>{result?"Application créée":proposal?"Vérifie ta configuration":"Du classeur à l’application"}</h2></div>
       {!proposal&&<button className="primary" disabled={busy} onClick={()=>run(false)}>Préparer mon application <ArrowRight size={16}/></button>}</div>
@@ -83,6 +85,7 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
       <hr/><h3>{chosen.length} module(s) retenu(s)</h3>
       {chosen.map(d=><p key={d.sheet}>{d.title} · {d.fields.length} champs · {d.agg==="count"?"Nombre de fiches":(d.agg==="mean"?"Moyenne de ":"Somme de ")+d.measure} · {d.editable?"modifiable":"lecture seule"}</p>)}
       {links?.map(l=><p key={l.label}>{l.label}</p>)}
+      {unnamed?.map(l=><p key={l.label}>{l.sheet} affichera les codes de {l.key}. Pour voir les noms à la place, garde aussi {l.target} et {l.name} dans la feuille {l.parent}.</p>)}
       {!!frozen.length&&<p role="alert">Calculs figés dans {frozen.map(d=>d.sheet).join(", ")}. Retire ces champs ou désactive les modifications pour ces modules.</p>}
       <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Seul ton compte pourra ouvrir l’application.</p>
       <label className="inline"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>J’ai vérifié les champs, les indicateurs, les règles et les accès.</label>

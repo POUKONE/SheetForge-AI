@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,SlidersHorizontal,Download,Sparkles,LayoutDashboard
 import DataQuestions from "../components/ui/DataQuestions";
 import {analyzeWorkbook} from "../services/api";
 import type {SheetProfile} from "../types/workbook";
-import {ApiError,call,format,print,type AppInfo,type Module,type Row} from "./model";
+import {ApiError,call,format,named,print,type AppInfo,type Module,type Names,type Row} from "./model";
 import Analytics from "./Analytics";
 import Dashboard,{type Report} from "./Dashboard";
 import "./studio.css";
@@ -21,7 +21,7 @@ function preview(m:Module,values:string[],field:number){
   return comparisons[rule.operator]?rule.true_value:rule.false_value;
 }
 
-function Editor({m,row,save,close,busy}:{m:Module;row:Row;save:(values:string[],remove:boolean)=>void;close:()=>void;busy:boolean}){
+function Editor({m,names,row,save,close,busy}:{m:Module;names?:Names;row:Row;save:(values:string[],remove:boolean)=>void;close:()=>void;busy:boolean}){
   const [values,set]=useState(m.fields.map((_,i)=>String(row.values[i]??"")));
   const [review,setReview]=useState<"save"|"delete"|null>(null);
   return <section className="sf-panel sf-editor">
@@ -32,7 +32,7 @@ function Editor({m,row,save,close,busy}:{m:Module;row:Row;save:(values:string[],
       <div className="sf-options">{m.fields.map((f,i)=>{
         const fixed=!m.editable||!!review||f.rule||(row.id&&f.key);
         const changed=values[i]!==String(row.values[i]??"");
-        return <label key={f.name}>{f.name} {f.key?"· clé":f.rule?"· calculé":""}
+        return <label key={f.name}>{f.name} {f.key?"· clé":f.rule?"· calculé":""}{names?.[f.name]?.[values[i]]?" · "+names[f.name][values[i]]:""}
           {fixed?<span className="sf-data">{review&&changed&&<del>{print(row.values[i]??null)} → </del>}{f.rule&&(review||!row.id)?(row.id?print(row.values[i])+" → ":"")+preview(m,values,i):values[i]||"—"}</span>:
           <input value={values[i]} placeholder={f.kind==="date"?"AAAA-MM-JJ":f.kind==="number"?"Nombre":f.kind==="bool"?"vrai / faux":"Texte"}
            onChange={e=>set(values.map((v,j)=>j===i?e.target.value:v))}/>}</label>;
@@ -53,6 +53,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
   const [category,setCategory]=useState("");
   const [page,setPage]=useState(0);
   const [data,setData]=useState<Report>();
+  const [names,setNames]=useState<Names>();
   const [period,setPeriod]=useState("");
   const [sort,setSort]=useState(-1);
   const [desc,setDesc]=useState(false);
@@ -67,7 +68,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
     setError("");setData(undefined);
     const id=setTimeout(()=>{
       const args=new URLSearchParams({index:String(index),page:String(view==="records"?page:0),q,category,period:view==="analytics"?"":period,sort:String(view==="records"?sort:-1),descending:String(view==="records"?desc:true)});
-      call<Report>(appKey,"rows?"+args).then(r=>{if(live){if(!r.dashboard)setError("Installe la mise à jour V6.2 du serveur puis redémarre FastAPI.");else setData(r)}}).catch(e=>{if(live)setError(e.message)});
+      call<Report>(appKey,"rows?"+args).then(r=>{if(live){if(!r.dashboard)setError("Installe la mise à jour V6.2 du serveur puis redémarre FastAPI.");else{setData(r);setNames(r.names)}}}).catch(e=>{if(live)setError(e.message)});
     },180);
     return ()=>{live=false;clearTimeout(id)};
   },[appKey,index,q,category,period,sort,desc,page,tick,view]);
@@ -86,7 +87,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
         {view!=="analytics"&&(data?.dashboard.periods.length||period)?<select aria-label="Période" value={period} onChange={e=>{setPeriod(e.target.value);setPage(0)}}>
           <option value="">Tous les mois</option>{(data?.dashboard.periods??[period]).map(p=><option key={p}>{p}</option>)}</select>:null}
         {m.group&&<select aria-label={m.group} value={category} onChange={e=>{setCategory(e.target.value);setPage(0)}}>
-          <option value="">{m.group} · Tout</option>{(data?.options??(category?[category]:[])).map(s=><option key={s}>{s}</option>)}</select>}
+          <option value="">{m.group} · Tout</option>{(data?.options??(category?[category]:[])).map(s=><option key={s} value={s}>{named(names,m.group,s)}</option>)}</select>}
         <select aria-label="Module actif" value={index} onChange={e=>switchTo(Number(e.target.value))}>
           {app.modules.map((mod,i)=><option key={mod.sheet} value={i}>{mod.title}</option>)}
         </select>
@@ -105,13 +106,13 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
       {m.fields.filter(f=>f.formula).map(f=><p key={f.name}>{f.name} · {f.rule?
         f.rule.input+" "+f.rule.operator+" "+f.rule.current_threshold+" → "+f.rule.true_value+" / "+f.rule.false_value:"valeurs figées"}</p>)}</details>
     {error&&<p role="alert">{error}</p>}
-    {edit&&<Editor m={m} row={edit} busy={busy} save={save} close={()=>{setEdit(undefined);setError("")}}/>}
+    {edit&&<Editor m={m} names={names} row={edit} busy={busy} save={save} close={()=>{setEdit(undefined);setError("")}}/>}
     <fieldset disabled={!!edit}>
 
       {data?<>{view==="overview"&&<Dashboard m={m} r={data} ask={()=>openView("analytics")}/>}
-      {view==="analytics"&&<Analytics appKey={appKey} index={index} version={data.version} m={m} q={q} category={category} ask={ask}/>}
+      {view==="analytics"&&<Analytics appKey={appKey} index={index} version={data.version} m={m} q={q} category={category} categoryName={named(names,m.group,category)} ask={ask}/>}
       {view!=="analytics"&&      <section className="sf-panel"><h3>{view==="overview"?"Dernières fiches ajoutées · ":""}{m.title} · {format(data.total)} fiches</h3><div className="sf-table"><table><thead><tr><th>Fiche</th>{m.fields.map((f,i)=><th key={f.name} title={f.meaning||undefined} aria-sort={sort!==i?"none":desc?"descending":"ascending"}><button disabled={view==="overview"} onClick={()=>{setSort(i);setDesc(i===sort?!desc:false);setPage(0)}}>{f.name} {view==="records"&&(sort===i?(desc?"↓":"↑"):<ArrowUpDown size={13}/>)}</button></th>)}</tr></thead>
-        <tbody>{data.rows.slice(0,view==="overview"?5:25).map(r=><tr key={r.id} onClick={()=>{if(!edit)beginEdit(r)}}><td><button onClick={()=>beginEdit(r)}>#{r.id}</button></td>{r.values.map((v,i)=><td key={i} title={print(v)}>{m.fields[i].name===m.group?<span className={"sf62-badge"+(m.fields[i].rule?.true_value===v?" matched":"")}>{print(v)}</span>:print(v)}</td>)}</tr>)}</tbody></table></div>
+        <tbody>{data.rows.slice(0,view==="overview"?5:25).map(r=><tr key={r.id} onClick={()=>{if(!edit)beginEdit(r)}}><td><button onClick={()=>beginEdit(r)}>#{r.id}</button></td>{r.values.map((v,i)=><td key={i} title={names?.[m.fields[i].name]?.[String(v)]?print(v)+" · "+named(names,m.fields[i].name,v):print(v)}>{m.fields[i].name===m.group?<span className={"sf62-badge"+(m.fields[i].rule?.true_value===v?" matched":"")}>{named(names,m.fields[i].name,v)}</span>:named(names,m.fields[i].name,v)}</td>)}</tr>)}</tbody></table></div>
         {!data.total&&<p>Aucune fiche pour cette sélection.</p>}
         {view==="overview"?<div className="sf-row"><button onClick={()=>openView("records")}>Toutes les fiches <ArrowRight size={16}/></button></div>:<div className="sf-row"><span>{format(data.total)} résultats · page {page+1} / {Math.max(1,Math.ceil(data.total/25))}</span>
           <div className="sf-tabs"><button disabled={page===0} onClick={()=>setPage(page-1)} aria-label="Précédent"><ArrowLeft size={16}/></button>
