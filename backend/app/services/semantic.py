@@ -19,6 +19,16 @@ def tokens(text):
                     for x in re.findall('[a-z0-9]+',norm(text)))
 
 
+# Turns of phrase, after tokens(). Their « est » is a verb, not the region Est, and their « a » not a category A.
+TURNS=re.compile(r"\b(?:avon nou|nou avon|avez vou|vou avez|j ai|ai je|on a|a t on|il y a|y a t il|y a|est ce qu(?:e|il|elle)?|c est)\b")
+
+
+def asked(text):
+    """The words of a question that may name a sheet, a column or a value."""
+    text=TURNS.sub(' ',re.sub(r"\b(quel(?:le)?) est\b",r"\1",tokens(text)))
+    return ' '.join(text.split())
+
+
 def has(text,phrase):
     return bool(phrase and ' '+phrase+' ' in ' '+text+' ')
 
@@ -36,13 +46,13 @@ def summary(sheets):
 
 
 def match(sheets,selected,question):
-    text=tokens(question)
+    text=asked(question)
     op=intent(question)
     threshold=re.search(r'(>=|<=|>|<|=|au moins|au plus|plus de|moins de|superieur(?:e|es|s)? a|inferieur(?:e|es|s)? a|depasse)\s*(-?\d+(?:[.,]\d+)?)',norm(question))
     if threshold:
         sign=threshold[1]
         sign=('>' if sign.startswith(('superieur','plus de','depasse')) else '<' if sign.startswith(('inferieur','moins de')) else {'au moins':'>=','au plus':'<='}.get(sign,sign))
-        text=tokens(norm(question)[:threshold.start()]+' '+norm(question)[threshold.end():])
+        text=asked(norm(question)[:threshold.start()]+' '+norm(question)[threshold.end():])
     ranking=re.fullmatch(r'top ([1-9]\d?) (?:des |de )?(.+?) (?:par|selon) (.+)',text)
     if ranking and int(ranking[1])<=50 and not has(text,'somme'):
         measure=ranking[3]
@@ -102,6 +112,11 @@ def match(sheets,selected,question):
         for c in [*f.columns,*remote]:
             key=tokens(c)
             names=forms(key)
+            if entity_hit and key.endswith(' '+entity):
+                # « clients par type » means Type_Client in the sheet Clients.
+                short=key[:-len(entity)-1]
+                if has(text,'par '+short) or has(text,'by '+short):
+                    names.add(short)
             found=max((k for k in names if has(text,k)),key=len,default=None)
             vals=remote.get(c,f).attrs['labels'].get(c,[])
             if found and c in remote and not (has(text,"par "+found) or has(text,"by "+found)):
@@ -142,6 +157,15 @@ def match(sheets,selected,question):
             if len(numeric)!=1 or op!="count":
                 continue
             filters.append(Condition(column=numeric[0],comparison=sign,value=float(threshold[2].replace(",","."))))
+        counted=None
+        if op=='count' and entity_hit:
+            # « magasins » names both the sheet Magasins and its column Magasin: one thing to count, not two.
+            own=[c for c in fields if c in f and entity in forms(tokens(c))]
+            if own and own==fields:
+                fields=[]
+                # Rows are the things counted when a column of theirs is a key. Otherwise count its values.
+                if not any(has(tokens(c),entity) and f[c].is_unique and f[c].notna().all() for c in f):
+                    counted=own[0]
         if len(groups)>1 or len(filters)>4 or len(set(a.column for a in filters))!=len(filters):
             continue
         if not (entity_hit or entity_id or fields or filters or groups):
@@ -156,7 +180,10 @@ def match(sheets,selected,question):
         if op=='rate' and len(filters)!=1:
             continue
         effective=op
-        if op in ('count','distinct') and entity_id and not fields:
+        if counted:
+            effective='distinct'
+            column=counted
+        elif op in ('count','distinct') and entity_id and not fields:
             effective='distinct'
             column=entity_id
         elif op in ('avg','sum','min','max','distinct','missing'):
