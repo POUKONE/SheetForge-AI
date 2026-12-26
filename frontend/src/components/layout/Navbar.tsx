@@ -8,8 +8,8 @@ type NavbarProps = {
 
 const steps = [
   { id: 1, label: "Import" },
-  { id: 2, label: "Vérification" },
-  { id: 3, label: "Aperçu" },
+  { id: 2, label: "Préparation" },
+  { id: 3, label: "Création" },
 ];
 
 function Navbar({ currentStep }: NavbarProps) {

@@ -30,7 +30,8 @@ def current_user(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
         raise HTTPException(401,"Connecte-toi pour continuer.")
     url=os.environ.get("SUPABASE_URL","").strip().rstrip("/")
     if not url:
-        raise HTTPException(503,"Comptes non configurés. Renseigne SUPABASE_URL sur le serveur.")
+        log.warning("Comptes non configurés. Renseigne SUPABASE_URL.")
+        raise HTTPException(503,"La connexion est indisponible pour le moment. Réessaie plus tard.")
     issuer=url+"/auth/v1"
     token=credentials.credentials
     try:

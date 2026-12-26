@@ -25,6 +25,11 @@ export function useAI(refresh: unknown = 0) {
   return ai;
 }
 
+/** « gemini-3.5-flash-lite » is shown as « Gemini ». */
+export function modelLabel(model?: string) {
+  return !model ? "l’IA" : /gemini/i.test(model) ? "Gemini" : /qwen/i.test(model) ? "Qwen" : model;
+}
+
 /** « Gemini » or « Qwen local ». Neutral until the server has answered. */
 export function aiLabel(ai?: AIStatus) {
   return !ai ? "l’IA" : ai.hosted ? ai.name : ai.name + " local";

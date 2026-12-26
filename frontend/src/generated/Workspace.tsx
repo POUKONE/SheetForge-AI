@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,SlidersHorizontal,Download,Sparkles,LayoutDashboard
 import DataQuestions from "../components/ui/DataQuestions";
 import {analyzeWorkbook} from "../services/api";
 import type {SheetProfile} from "../types/workbook";
-import {ApiError,call,format,named,print,type AppInfo,type Module,type Names,type Row} from "./model";
+import {ApiError,call,format,heading,named,print,type AppInfo,type Module,type Names,type Row} from "./model";
 import Analytics from "./Analytics";
 import Dashboard,{type Report} from "./Dashboard";
 import "./studio.css";
@@ -26,13 +26,13 @@ function Editor({m,names,row,save,close,busy}:{m:Module;names?:Names;row:Row;sav
   const [review,setReview]=useState<"save"|"delete"|null>(null);
   return <section className="sf-panel sf-editor">
     <div className="sf-row"><h2>{row.id?"Fiche #"+row.id:"Nouvelle fiche"}</h2><button disabled={busy} onClick={close} aria-label="Fermer"><X size={17}/></button></div>
-    <p>{row.source?"Source · "+m.sheet+" · ligne Excel "+row.source:"Saisie locale"}</p>
+    <p>{row.source?"Source · "+m.sheet+" · ligne Excel "+row.source:"Fiche ajoutée dans l’application"}</p>
     <fieldset disabled={busy}>
-      {review==="delete"?<p role="alert">Supprimer définitivement cette fiche de la copie locale ?</p>:
+      {review==="delete"?<p role="alert">Supprimer définitivement cette fiche ? Ton fichier Excel d’origine ne change pas.</p>:
       <div className="sf-options">{m.fields.map((f,i)=>{
         const fixed=!m.editable||!!review||f.rule||(row.id&&f.key);
         const changed=values[i]!==String(row.values[i]??"");
-        return <label key={f.name}>{f.name} {f.key?"· clé":f.rule?"· calculé":""}{names?.[f.name]?.[values[i]]?" · "+names[f.name][values[i]]:""}
+        return <label key={f.name}>{heading(f.name,names,m.fields)} {f.key?"· clé":f.rule?"· calculé":""}{names?.[f.name]?.[values[i]]?" · "+names[f.name][values[i]]:""}
           {fixed?<span className="sf-data">{review&&changed&&<del>{print(row.values[i]??null)} → </del>}{f.rule&&(review||!row.id)?(row.id?print(row.values[i])+" → ":"")+preview(m,values,i):values[i]||"—"}</span>:
           <input value={values[i]} placeholder={f.kind==="date"?"AAAA-MM-JJ":f.kind==="number"?"Nombre":f.kind==="bool"?"vrai / faux":"Texte"}
            onChange={e=>set(values.map((v,j)=>j===i?e.target.value:v))}/>}</label>;
@@ -68,7 +68,7 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
     setError("");setData(undefined);
     const id=setTimeout(()=>{
       const args=new URLSearchParams({index:String(index),page:String(view==="records"?page:0),q,category,period:view==="analytics"?"":period,sort:String(view==="records"?sort:-1),descending:String(view==="records"?desc:true)});
-      call<Report>(appKey,"rows?"+args).then(r=>{if(live){if(!r.dashboard)setError("Installe la mise à jour V6.2 du serveur puis redémarre FastAPI.");else{setData(r);setNames(r.names)}}}).catch(e=>{if(live)setError(e.message)});
+      call<Report>(appKey,"rows?"+args).then(r=>{if(live){if(!r.dashboard)setError("Le service est en cours de mise à jour. Réessaie dans quelques minutes.");else{setData(r);setNames(r.names)}}}).catch(e=>{if(live)setError(e.message)});
     },180);
     return ()=>{live=false;clearTimeout(id)};
   },[appKey,index,q,category,period,sort,desc,page,tick,view]);
@@ -86,8 +86,8 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
       <fieldset disabled={!!edit} className="sf-filter">
         {view!=="analytics"&&(data?.dashboard.periods.length||period)?<select aria-label="Période" value={period} onChange={e=>{setPeriod(e.target.value);setPage(0)}}>
           <option value="">Tous les mois</option>{(data?.dashboard.periods??[period]).map(p=><option key={p}>{p}</option>)}</select>:null}
-        {m.group&&<select aria-label={m.group} value={category} onChange={e=>{setCategory(e.target.value);setPage(0)}}>
-          <option value="">{m.group} · Tout</option>{(data?.options??(category?[category]:[])).map(s=><option key={s} value={s}>{named(names,m.group,s)}</option>)}</select>}
+        {m.group&&<select aria-label={heading(m.group,names,m.fields)} value={category} onChange={e=>{setCategory(e.target.value);setPage(0)}}>
+          <option value="">{heading(m.group,names,m.fields)} · Tout</option>{(data?.options??(category?[category]:[])).map(s=><option key={s} value={s}>{named(names,m.group,s)}</option>)}</select>}
         <select aria-label="Module actif" value={index} onChange={e=>switchTo(Number(e.target.value))}>
           {app.modules.map((mod,i)=><option key={mod.sheet} value={i}>{mod.title}</option>)}
         </select>
@@ -110,8 +110,8 @@ function Records({app,index,appKey,onChange,ask,view,switchTo,openView}:{openVie
     <fieldset disabled={!!edit}>
 
       {data?<>{view==="overview"&&<Dashboard m={m} r={data} ask={()=>openView("analytics")}/>}
-      {view==="analytics"&&<Analytics appKey={appKey} index={index} version={data.version} m={m} q={q} category={category} categoryName={named(names,m.group,category)} ask={ask}/>}
-      {view!=="analytics"&&      <section className="sf-panel"><h3>{view==="overview"?"Dernières fiches ajoutées · ":""}{m.title} · {format(data.total)} fiches</h3><div className="sf-table"><table><thead><tr><th>Fiche</th>{m.fields.map((f,i)=><th key={f.name} title={f.meaning||undefined} aria-sort={sort!==i?"none":desc?"descending":"ascending"}><button disabled={view==="overview"} onClick={()=>{setSort(i);setDesc(i===sort?!desc:false);setPage(0)}}>{f.name} {view==="records"&&(sort===i?(desc?"↓":"↑"):<ArrowUpDown size={13}/>)}</button></th>)}</tr></thead>
+      {view==="analytics"&&<Analytics appKey={appKey} index={index} version={data.version} m={m} names={names} q={q} category={category} categoryName={named(names,m.group,category)} ask={ask}/>}
+      {view!=="analytics"&&      <section className="sf-panel"><h3>{view==="overview"?"Dernières fiches ajoutées · ":""}{m.title} · {format(data.total)} fiches</h3><div className="sf-table"><table><thead><tr><th>Fiche</th>{m.fields.map((f,i)=><th key={f.name} title={f.meaning||undefined} aria-sort={sort!==i?"none":desc?"descending":"ascending"}><button disabled={view==="overview"} onClick={()=>{setSort(i);setDesc(i===sort?!desc:false);setPage(0)}}>{heading(f.name,names,m.fields)} {view==="records"&&(sort===i?(desc?"↓":"↑"):<ArrowUpDown size={13}/>)}</button></th>)}</tr></thead>
         <tbody>{data.rows.slice(0,view==="overview"?5:25).map(r=><tr key={r.id} onClick={()=>{if(!edit)beginEdit(r)}}><td><button onClick={()=>beginEdit(r)}>#{r.id}</button></td>{r.values.map((v,i)=><td key={i} title={names?.[m.fields[i].name]?.[String(v)]?print(v)+" · "+named(names,m.fields[i].name,v):print(v)}>{m.fields[i].name===m.group?<span className={"sf62-badge"+(m.fields[i].rule?.true_value===v?" matched":"")}>{named(names,m.fields[i].name,v)}</span>:named(names,m.fields[i].name,v)}</td>)}</tr>)}</tbody></table></div>
         {!data.total&&<p>Aucune fiche pour cette sélection.</p>}
         {view==="overview"?<div className="sf-row"><button onClick={()=>openView("records")}>Toutes les fiches <ArrowRight size={16}/></button></div>:<div className="sf-row"><span>{format(data.total)} résultats · page {page+1} / {Math.max(1,Math.ceil(data.total/25))}</span>
@@ -155,7 +155,7 @@ export default function Workspace({appKey}:{appKey:string}){
     }catch(e){setError((e as Error).message)}
   }
   async function remove(){
-    if(!window.confirm("Supprimer définitivement cette application locale et toutes ses fiches ?"))return;
+    if(!window.confirm("Supprimer définitivement cette application et toutes ses fiches ?"))return;
     try{await call(appKey,"current?confirmed=true","DELETE");window.location.replace("#/")}catch(e){setError((e as Error).message)}
   }
   async function claim(){
@@ -180,7 +180,7 @@ export default function Workspace({appKey}:{appKey:string}){
         <button aria-pressed={view==="analytics"} onClick={()=>navigate("analytics")}><ChartColumn size={18}/>Analyses</button>
         <button aria-pressed={view==="records"} onClick={()=>navigate("records")}><Table2 size={17}/>Fiches</button>
       </nav>
-      <div className="sf-brand"><div>SheetForge<small>Base locale</small></div><Database size={18}/></div>
+      <div className="sf-brand"><div>SheetForge<small>Application</small></div><Database size={18}/></div>
       <button className="circle" aria-label="Exporter Excel" title="Exporter Excel" onClick={download}><Download size={18}/></button>
       <button className="circle danger" title="Supprimer l’application" aria-label="Supprimer l’application" onClick={remove}><Trash2 size={16}/></button>
     </header>

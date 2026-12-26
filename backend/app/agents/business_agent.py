@@ -39,7 +39,7 @@ def process_business_request(request: AgentRequest, rule=None, language="auto") 
     label = rule["source_column"] if rule else request.rule_source
     if action == "change_threshold":
         message = (f"Je propose de faire passer le seuil de « {label} » de {current} à {proposed}. "
-                   "Vérifiez les effets avant validation." if fr else
+                   "Vérifie les effets dans la simulation." if fr else
                    f"Proposed threshold for {label}: {current} → {proposed}. Review before applying.")
     elif action == "explain_rule":
         if rule:
@@ -49,10 +49,10 @@ def process_business_request(request: AgentRequest, rule=None, language="auto") 
             message = (f"Si {condition}, « {output} » vaut « {yes} ». Sinon, « {no} »." if fr
                        else f"If {condition}, {output} is {yes}. Otherwise, {no}.")
         else:
-            message = (f"Seuil indiqué : {current}. Joignez le classeur via /api/agent/workbook pour vérifier la formule." if fr
+            message = (f"Seuil indiqué : {current}. Importe le classeur pour vérifier la formule." if fr
                        else f"Provided threshold: {current}. Upload the file to /api/agent/workbook to verify the formula.")
     elif action == "clarify":
-        message = ("Précisez une seule nouvelle valeur absolue, différente du seuil actuel." if fr
+        message = ("Précise une seule nouvelle valeur absolue, différente du seuil actuel." if fr
                    else "Specify one new absolute threshold different from the current value.")
     else:
         message = ("Je peux expliquer une règle ou simuler un seuil." if fr

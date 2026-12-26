@@ -26,7 +26,7 @@ from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
 from ..services.excel_reader import read_excel_file, MAX_FILE_SIZE, MAX_ROWS
-from ..services.names import linked_names, naming, searching
+from ..services.names import heading, linked_names, naming, searching
 from ..services.records import numeric, personal, safe
 from ..services.dialogue import norm
 
@@ -581,7 +581,7 @@ def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
         points=[(i,s,x,y,shown.get(str(g),str(g)) if g is not None else "(vide)",month_key(d))
                 for i,s,x,y,g,d in db.execute(sql,args)]
     try:
-        report=explore(points,req,req.agg,req.measure,req.group,req.other,req.date)
+        report=explore(points,req,req.agg,req.measure,req.group,req.other,req.date,heading(req.group,bool(shown),fields))
         json.dumps(report,allow_nan=False)
     except (ValueError,OverflowError):
         fail("Valeurs trop grandes pour un calcul fiable.")

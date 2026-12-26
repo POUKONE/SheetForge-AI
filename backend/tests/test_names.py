@@ -67,6 +67,10 @@ class Names(test_apps.TestCase):
         self.assertEqual({i["name"]:i["delta"] for i in a["comparison"]["items"]},{"Lyon":200,"Paris":-50,"Brest":20})
         self.assertIn("Lyon"," ".join(a["facts"]))
         self.assertNotIn("M01",str(a))
+        self.assertIn("Magasin · Lyon"," ".join(a["facts"]))
+        self.assertNotIn("_"," ".join(a["facts"])+a["label"])
+        # The names used to compute stay those of the workbook.
+        self.assertEqual(a["group"],"Code_Magasin")
         self.assertEqual({g["name"]:g["value"] for g in self.explore(group="ID_Client")["groups"]},
                          {"Marc Roux (C1)":120,"Marc Roux (C2)":50,"Lina Faure":300})
 

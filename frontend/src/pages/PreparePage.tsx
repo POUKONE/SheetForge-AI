@@ -13,12 +13,11 @@ function letter(n:number):string {
   return (n>26 ? letter(Math.floor((n-1)/26)) : "")+String.fromCharCode(65+(n-1)%26);
 }
 
-export default function PreparePage({onBack,...original}:Session & {onBack:()=>void}) {
+export default function PreparePage({onBack,review,setReview,...original}:Session & {onBack:()=>void;review:boolean;setReview:(open:boolean)=>void}) {
   const [history,setHistory]=useState<Session[]>([]);
   const current=history.at(-1)??original;
   const {file,headerRow,analysis}=current;
   const [truncated,setTruncated]=useState(false);
-  const [review,setReview]=useState(false);
   const [sheet,setSheet]=useState(analysis.data_profile.sheets[0]?.sheet_name??"");
   const [page,setPage]=useState(0);
   const [grid,setGrid]=useState<Grid>();

@@ -73,23 +73,6 @@ function RuleAgent({ file, rule, headerRow }: {
         />
       </div>
 
-      <div
-        className="
-          mt-4 flex flex-wrap gap-6
-          text-xs text-muted
-        "
-      >
-        <span>Modèle · {agent.model || "en attente"}</span>
-
-        <span>
-          Appels à l’IA · {agent.apiCalls}
-        </span>
-
-        <span>
-          Tokens utilisés · {agent.totalTokens}
-        </span>
-      </div>
-
     </div>
   );
 }

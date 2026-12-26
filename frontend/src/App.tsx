@@ -24,6 +24,7 @@ function App() {
   const appId=/^#\/app\/([a-f0-9]{64})$/.exec(hash)?.[1];
 
   const {user,openAccount}=useAccount();
+  const [review,setReview]=useState(false);
 
   const {
     session,
@@ -44,11 +45,13 @@ function App() {
   return (
     <div className="min-h-screen bg-background">
 
-      <Navbar currentStep={session ? 2 : 1} />
+      <Navbar currentStep={!session ? 1 : review ? 3 : 2} />
 
       {session ? (
         <PreparePage
           {...session}
+          review={review}
+          setReview={setReview}
           onBack={reset}
         />
       ) : (

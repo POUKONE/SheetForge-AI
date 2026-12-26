@@ -15,7 +15,8 @@ const MESSAGES: Record<string, string> = {
 };
 
 function client() {
-  if (!supabase) throw new Error("Comptes non configurés. Renseigne VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY.");
+  // Both VITE_SUPABASE_ variables are needed, see frontend/.env.example.
+  if (!supabase) throw new Error("La connexion est indisponible pour le moment. Réessaie plus tard.");
   return supabase;
 }
 

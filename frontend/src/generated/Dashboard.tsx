@@ -1,5 +1,5 @@
 import {ChartNoAxesCombined, CircleDot, Sparkles, ArrowUpRight} from "lucide-react";
-import {format,type Module,type Listing} from "./model";
+import {format,heading,type Module,type Listing} from "./model";
 
 type Point={name:string;value:number|null};
 export type Report=Listing & {dashboard:{
@@ -39,7 +39,7 @@ function PillChart({r,metric,group}:{r:Report;metric:string;group:string}){
       </div>)}
     </div></div>
     <div className="sf-legend">{lines.map((l,i)=><span key={i}><i style={{borderColor:colors[i]}}/>{l.name}</span>)}</div>
-    <p>{months?date+" · 12 derniers mois disponibles au maximum · "+skipped+" dates exclues":"8 premiers groupes · hauteur en valeur absolue"}</p>
+    <p>{months?heading(date??"")+" · 12 derniers mois disponibles au maximum · "+skipped+" dates exclues":"8 premiers groupes · hauteur en valeur absolue"}</p>
   </section>
 }
 
@@ -61,7 +61,8 @@ function Summary({report,metric}:{report:Report;metric:string}){
 
 export default function Dashboard({m,r,ask}:{m:Module;r:Report;ask:()=>void}){
   const d=r.dashboard;
-  const metric=m.agg==="count"?"Fiches":(m.agg==="mean"?"Moyenne · ":"Somme · ")+m.measure;
+  const title=(field:string)=>heading(field,r.names,m.fields);
+  const metric=m.agg==="count"?"Fiches":(m.agg==="mean"?"Moyenne · ":"Somme · ")+title(m.measure);
   const rule=m.fields.find(f=>f.name===m.group)?.rule;
   const dist=d.distribution;
   const groups=dist.length?dist:[{name:"Renseigné",count:r.filled},{name:"Absent",count:r.total-r.filled}];
@@ -72,19 +73,19 @@ export default function Dashboard({m,r,ask}:{m:Module;r:Report;ask:()=>void}){
         <h3>Indicateurs <ChartNoAxesCombined size={17}/></h3>
         <div className="sf-pair">
           <div><strong>{format(r.value)}</strong>{metric}</div>
-          <div><strong>{format(d.extra?d.average:r.filled)}</strong>{d.extra?"Moyenne · "+d.extra:"Renseignées"}</div>
+          <div><strong>{format(d.extra?d.average:r.filled)}</strong>{d.extra?"Moyenne · "+title(d.extra):"Renseignées"}</div>
         </div>
         <MiniLines report={r}/>
       </article>
       <article className="sf-dark sf-mini">
-        <h3>{m.group||"Couverture"} <CircleDot size={16}/></h3>
+        <h3>{m.group?title(m.group):"Couverture"} <CircleDot size={16}/></h3>
         <div className="sf-pair">
-          <div><strong>{format(d.distinct??r.total)}</strong>{d.dimension?d.dimension+" distincts":"Fiches"}</div>
+          <div><strong>{format(d.distinct??r.total)}</strong>{d.dimension?title(d.dimension)+" distincts":"Fiches"}</div>
           <div><strong>{format(rule?d.matches:r.total-r.filled)}</strong>{rule?rule.true_value:"Sans valeur"}</div>
         </div>
         <div className="sf-dots" title={groups[0]?.name+" · "+dotCount+" %"} aria-hidden="true">{Array.from({length:100},(_,j)=><i key={j} style={{background:!r.total?"#494949":j*37%100<dotCount?colors[0]:colors[1]}}/>)}</div>
       </article>
-      {(d.series.length||r.bars.length)?<PillChart r={r} metric={metric} group={m.group}/>:<article className="sf-dark sf-trend"><h3>Couverture</h3><p>{r.total} fiches · {r.filled} valeurs renseignées</p><p>{m.grain}</p></article>}
+      {(d.series.length||r.bars.length)?<PillChart r={r} metric={metric} group={title(m.group)}/>:<article className="sf-dark sf-trend"><h3>Couverture</h3><p>{r.total} fiches · {r.filled} valeurs renseignées</p><p>{m.grain}</p></article>}
     </div>
     {!!r.total&&<div className="sf62-insight"><Sparkles size={21}/><div><b>En bref</b><p><Summary report={r} metric={metric}/></p></div><button onClick={ask}>Voir les analyses <ArrowUpRight size={16}/></button></div>}
   </>;

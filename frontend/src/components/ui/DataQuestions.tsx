@@ -3,7 +3,7 @@ import { MessageSquare, Send, RotateCcw, LoaderCircle } from "lucide-react";
 import type { SheetProfile } from "../../types/workbook";
 import { upload } from "../../services/api";
 import { inspect, type Business } from "../../services/discovery";
-import { aiLabel, privacyNotice, useAI } from "../../hooks/useAI";
+import { aiLabel, modelLabel, privacyNotice, useAI } from "../../hooks/useAI";
 
 type Answer = {
   text?: string;
@@ -13,7 +13,7 @@ type Answer = {
   ai_notice?: string;
   reading_origin?: string;
 
-  study?: {plan:Record<string,unknown>;months:string[]};
+  study?: {plan:{measure?:string;group?:string;where?:Record<string,string>};months:string[]|null};
   requires_human_review?: boolean;
   overview?: string[];
   focus?: {sheet:string; row:number};
@@ -71,14 +71,20 @@ function Groups({data: {plan, rows, groups}}: {data: Answer}) {
   </>;
 }
 
+function settings({plan, months}: NonNullable<Answer["study"]>) {
+  const where = Object.entries(plan.where ?? {}).map(([k,v]) => k + " = " + v);
+  return [plan.measure && "Mesure · " + plan.measure, plan.group && "Regroupement · " + plan.group,
+    months?.length ? "Période · " + months.join(" à ") : "", "Filtres · " + (where.join(", ") || "aucun")].filter(Boolean) as string[];
+}
+
 function ResponseBubble({data}: {data: Answer}) {
   if (data.overview) return <>
     <p className="font-semibold">{data.worksheet}</p>
     <ul className="mt-2 list-disc space-y-2 pl-4">{data.overview.map((line,i) => <li key={i}>{line}</li>)}</ul>
-    {data.study&&<details className="mt-2 text-xs"><summary>Vérifier le plan et les filtres</summary>
-      <pre className="whitespace-pre-wrap">{JSON.stringify(data.study,null,2)}</pre></details>}
-    {data.requires_human_review&&<p className="font-semibold">Décision humaine requise. Aucune modification appliquée.</p>}
-    <p className="mt-2 text-xs text-muted">{data.usage.api_calls ? "Aucune donnée modifiée" : "Lecture locale · Aucun nouvel appel IA"}</p>
+    {data.study&&<details className="mt-2 text-xs"><summary>Voir les réglages du calcul</summary>
+      {settings(data.study).map(line => <p key={line} className="mt-1">{line}</p>)}</details>}
+    {data.requires_human_review&&<p className="font-semibold">C’est à toi de décider. Rien n’a été modifié.</p>}
+    <p className="mt-2 text-xs text-muted">{data.usage.api_calls ? "Aucune donnée modifiée" : "Calcul direct, sans IA"}</p>
   </>;
   const {plan, rows, matched} = data;
   const filter = plan.filter_column
@@ -107,8 +113,6 @@ function ResponseBubble({data}: {data: Answer}) {
       <summary className="cursor-pointer">{data.worksheet} · {fmt(matched)} / {fmt(data.total)} lignes · Vérifier le calcul</summary>
       <p className="my-2">{data.label}</p>
         {data.sources?.map(s => <p key={s}>{s}</p>)}
-      <p>{data.engine} · {data.usage.api_calls} appel IA · {data.usage.total_tokens ?? "?"} tokens</p>
-      <pre className="mt-2 overflow-auto">{JSON.stringify(plan, null, 2)}</pre>
     </details>
   </>;
 }
@@ -161,7 +165,7 @@ function Conversation({file, sheets, headerRow}: Props) {
     }
     try {
       const answer = await upload<Answer>("/api/agent/query", file, headerRow, fields, 270000);
-      if (!answer.context_id || (!answer.overview && !answer.rows?.length)) throw new Error("Vérifie la mise à jour de questions.py.");
+      if (!answer.context_id || (!answer.overview && !answer.rows?.length)) throw new Error("La réponse est incomplète. Repose ta question.");
       setTurns([...turns, {question, answer}]);
     } catch (e) {
       setTurns([...turns, {question, error: e instanceof Error ? e.message : "Réponse indisponible."}]);
@@ -212,7 +216,7 @@ function Conversation({file, sheets, headerRow}: Props) {
               onClick={() => send(choice)}
               className="mt-2 block w-full rounded-lg border border-border p-3 text-left text-sm font-medium text-primary hover:bg-gray-50 disabled:opacity-50">{choice}</button>)}
             {turn.answer.usage.model && turn.answer.usage.api_calls > 0 && <p className="mt-3 text-xs text-muted">
-              {turn.answer.usage.model} · {turn.answer.usage.api_calls} appel(s) · {turn.answer.usage.total_tokens ?? "?"} tokens
+              Avec l’aide de {modelLabel(turn.answer.usage.model)}
               {turn.answer.usage.duration_ms !== undefined && " · " + (turn.answer.usage.duration_ms/1000).toFixed(1) + " s"}
             </p>}
           </> : turn.error ?

@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {inspect,type Profile} from "../../services/discovery";
-import {aiLabel,privacyNotice,useAI} from "../../hooks/useAI";
+import {aiLabel,modelLabel,privacyNotice,useAI} from "../../hooks/useAI";
 
 export default function Discovery({file,headerRow}:{file:File;headerRow?:number}){
   const [result,setResult]=useState<Profile>();
@@ -35,7 +35,7 @@ export default function Discovery({file,headerRow}:{file:File;headerRow?:number}
     <h3 className="mt-3 font-semibold">Finalité du classeur</h3>
     {result.context.model_title&&<p>Hypothèse de l’IA · {result.context.model_title}</p>}
     {result.context.basis.map((v,i)=><p key={i}>Indices du classeur · {v}</p>)}
-    <p>{result.usage.model} · {result.usage.api_calls} appel(s) · {result.usage.total_tokens??"?"} tokens. Les interprétations restent à vérifier. {privacyNotice(ai)}</p>
+    <p>{result.usage.api_calls?"Lecture proposée par "+modelLabel(result.usage.model)+", à vérifier.":"Lecture calculée sans IA, à vérifier."} {privacyNotice(ai)}</p>
     {result.warning&&<p>{result.warning} {again}</p>}
     {tables.map(([name,t])=><article key={name} className="my-3 border-t border-border pt-2">
       <strong>{name} · {t.rows} lignes</strong>

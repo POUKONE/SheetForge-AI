@@ -1,5 +1,5 @@
 import {authHeader} from "../account/supabase";
-import {base,watchSession} from "../services/api";
+import {base,OFFLINE,watchSession} from "../services/api";
 export type Value=string|number|boolean|null;
 export type Field={name:string;meaning?:string;unit?:string;kind:string;role:string;distinct:number;key:boolean;formula:boolean;replacements:number;
   rule:null|{input:string;operator:string;current_threshold:number;true_value:string;false_value:string}};
@@ -16,14 +16,23 @@ export class ApiError extends Error{
 }
 export async function call<T>(key:string,path:string,method="GET",payload?:unknown):Promise<T>{
   const r=await fetch(base+(path.startsWith("/")?path:"/api/apps/"+path),{method,headers:{...await authHeader(),"X-App-Key":key,"Content-Type":"application/json"},
-    body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
+    body:payload?JSON.stringify(payload):undefined,cache:"no-store"}).catch(()=>{throw new Error(OFFLINE)});
   if(!r.ok){
     watchSession(r.status);
     const detail=(await r.json().catch(()=>({}))).detail;
-    throw new ApiError(typeof detail==="string"?detail:"Action impossible. Vérifie le serveur et les champs.",r.status);
+    throw new ApiError(typeof detail==="string"?detail:"Action impossible. Vérifie les valeurs saisies, puis réessaie.",r.status);
   }
   if(path==="export")return new File([await r.blob()],"Application.xlsx",{type:r.headers.get("Content-Type")||""}) as T;
   return r.json();
+}
+/** « Montant_HT » becomes « Montant HT ». A code shown by its name loses its « Code »: « Magasin ». Same rule in names.py. */
+export function heading(field:string,names?:Names,fields:Field[]=[]){
+  const plain=(s:string)=>s.replace(/_+/g," ").trim()||s;
+  const full=plain(field);
+  if(!names?.[field])return full;
+  const short=full.replace(/^(code|id|identifiant|r[ée]f[ée]rence|r[ée]f|num[ée]ro|num)\s+(d[eu]s?\s+(la\s+)?|d['’]|l['’])?|\s+(code|id)$/gi,"").trim();
+  if(!short||short===full||fields.some(f=>f.name!==field&&plain(f.name).toLowerCase()===short.toLowerCase()))return full;
+  return short[0].toUpperCase()+short.slice(1);
 }
 export const format=(n:number|null)=>n===null?"—":new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2}).format(n);
 export const print=(v:Value)=>v===null?"—":typeof v==="boolean"?(v?"Oui":"Non"):String(v);

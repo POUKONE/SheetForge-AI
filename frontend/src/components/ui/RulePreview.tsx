@@ -55,7 +55,7 @@ function RulePreview({
             "
           >
             <Clock3 size={17} />
-            En attente de validation
+            Simulation
           </span>
         )}
       </div>
@@ -146,7 +146,7 @@ function RulePreview({
                 {c.target_cell} · {c.before} → {c.after}
               </p>)}
             </details>}
-            <p className="text-sm text-muted">Simulation uniquement. Le fichier reste inchangé.</p>
+            <p className="text-sm text-muted">Le fichier reste inchangé. Pour appliquer ce seuil, modifie la formule dans Excel, puis importe à nouveau le classeur.</p>
           </div>
         ) : <p className="leading-relaxed text-muted">
           Propose un seuil dans l’assistant de règles pour voir son effet sur « {rule.output} ».
@@ -171,21 +171,7 @@ function RulePreview({
             transition-colors hover:bg-gray-50
           "
         >
-          Refuser le changement
-        </button>
-
-        <button
-          type="button"
-          disabled
-          title="Validation et génération à venir"
-          className="
-            flex items-center gap-2 rounded-xl
-            bg-primary px-5 py-3
-            font-semibold text-white
-          "
-        >
-          Valider et créer
-          <ArrowRight size={19} />
+          Effacer la simulation
         </button>
 
       </div>

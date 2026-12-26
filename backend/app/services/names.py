@@ -1,5 +1,6 @@
 """Readable names for linked codes: « Lyon » for « M01 ». Read live from the approved fields; stored codes never change."""
 from collections import Counter
+import re
 
 from .dialogue import norm
 from .discovery import MARKERS, signature
@@ -25,6 +26,19 @@ def naming(sheet,fields,target):
         elif words & TITLES and words-TITLES<=subject|{"complet","de","du","la"}:
             found.append(f["name"])
     return found[0] if found else None
+
+
+def heading(field,coded=False,others=()):
+    """« Montant_HT » becomes « Montant HT ». A code shown by its name loses its « Code »: « Magasin ». Same rule in model.ts."""
+    def plain(s):
+        return re.sub("_+"," ",s).strip() or s
+    full=plain(field)
+    if not coded:
+        return full
+    short=re.sub(r"^(code|id|identifiant|r[ée]f[ée]rence|r[ée]f|num[ée]ro|num)\s+(d[eu]s?\s+(la\s+)?|d['’]|l['’])?|\s+(code|id)$","",full,flags=re.I).strip()
+    if not short or short==full or any(o!=field and plain(o).lower()==short.lower() for o in others):
+        return full
+    return short[0].upper()+short[1:]
 
 
 def labels(pairs,private):

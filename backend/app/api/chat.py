@@ -98,7 +98,7 @@ def chat_workbook(
         choices = _choices(sheets)
         if len(choices) != 1:
             if choices:
-                text = ("Plusieurs règles détectées. Choisissez une cellule dans rule_source."
+                text = ("Plusieurs règles détectées. Choisis celle à examiner dans la liste."
                         if language == "fr" else "Select a rule_source from the listed cells.")
             else:
                 text = ("Aucune règle IF/SI simple détectée. Voici le profil des données."

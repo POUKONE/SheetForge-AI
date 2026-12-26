@@ -12,7 +12,6 @@ import type {
 export function useBusinessAgent(
   file: File, rule: RuleGroup, headerRow?: number
 ) {
-  const [model, setModel] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([{
     role: "assistant",
     content: `Règle détectée en ${rule.source} · ${rule.count} formules associées. Si ${rule.input} ${rule.operator} ${rule.threshold}, ${rule.output} vaut « ${rule.true_value} ». Sinon, « ${rule.false_value} ». Quel seuil veux-tu simuler ?`,
@@ -24,10 +23,6 @@ export function useBusinessAgent(
 
   const [proposal, setProposal] =
     useState<AgentResponse | null>(null);
-
-  const [totalTokens, setTotalTokens] = useState(0);
-
-  const [apiCalls, setApiCalls] = useState(0);
 
 
   const sendMessage = async (message: string) => {
@@ -53,7 +48,6 @@ export function useBusinessAgent(
     try {
 
       const response = await sendAgentMessage(file, rule.source, trimmedMessage, headerRow);
-      setModel(response.model);
 
       setMessages((previous) => [
         ...previous,
@@ -62,16 +56,6 @@ export function useBusinessAgent(
           content: response.message,
         },
       ]);
-
-      setTotalTokens(
-        (previous) =>
-          previous + (response.usage.total_tokens ?? 0)
-      );
-
-      setApiCalls(
-        (previous) =>
-          previous + response.usage.api_calls
-      );
 
       if (
         response.action === "change_threshold" &&
@@ -110,20 +94,17 @@ export function useBusinessAgent(
       {
         role: "assistant",
         content:
-          "Proposition refusée. Le fichier reste inchangé.",
+          "Simulation effacée. Le fichier reste inchangé.",
       },
     ]);
   };
 
 
   return {
-    model,
     messages,
     loading,
     error,
     proposal,
-    totalTokens,
-    apiCalls,
     sendMessage,
     rejectProposal,
   };

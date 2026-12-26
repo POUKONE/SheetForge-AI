@@ -128,8 +128,7 @@ def ask_ollama(
     except requests.exceptions.HTTPError as error:
 
         raise OllamaError(
-            "Ollama a renvoyé une erreur. "
-            "Vérifie que le modèle est installé."
+            "L’IA est indisponible pour le moment. Réessaie dans un instant."
         ) from error
 
     except (ValidationError, ValueError, KeyError, TypeError) as error:

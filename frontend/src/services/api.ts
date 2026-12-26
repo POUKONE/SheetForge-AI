@@ -3,6 +3,8 @@ import type { WorkbookAnalysis } from "../types/workbook";
 
 export const base = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
+export const OFFLINE = "Connexion au service impossible. Vérifie ta connexion internet, puis réessaie.";
+
 export const SIGNED_OUT = "sheetforge:signed-out";
 /** The session is missing or expired: let AccountProvider ask for a sign-in. */
 export function watchSession(status: number) {
@@ -24,12 +26,12 @@ export async function upload<T>(path: string, file: File, headerRow?: number,
       watchSession(response.status);
       const detail = data?.detail;
       throw new Error(typeof detail === "string" ? detail : Array.isArray(detail)
-        ? "Demande refusée. Vérifie les valeurs saisies." : "Réponse API invalide · HTTP " + response.status);
+        ? "Demande refusée. Vérifie les valeurs saisies." : "Le service a rencontré un problème. Réessaie dans un instant.");
     }
     return data as T;
   } catch (error) {
     if (controller.signal.aborted) throw new Error("Délai dépassé. Réessaie dans un instant.");
-    if (error instanceof TypeError) throw new Error("Connexion impossible. Vérifie FastAPI et VITE_API_URL.");
+    if (error instanceof TypeError) throw new Error(OFFLINE);
     throw error;
   } finally {
     clearTimeout(timer);

@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import requests
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from .provider import AIRefusal, ask_gemini, gemini_key, hosted, model_name
+from .provider import AIRefusal, ask_gemini, gemini_key, hosted, misconfigured, model_name
 from .ollama_client import OLLAMA_MODEL, OLLAMA_TIMEOUT, OLLAMA_BASE_URL
 from ..services.dialogue import norm
 from ..services.query_engine import Plan
@@ -80,6 +80,8 @@ def resolve(sheets,p):
         found=matches[0]
     return p.model_copy(update={"source_sheet":found})
 
+TOO_LARGE="Ce classeur est trop grand pour cette question. Précise la feuille et la colonne, ou choisis le mode Auto."
+
 
 def failure(code,reason,usage,start):
     headers={"X-SheetForge-Calls":str(usage["api_calls"]),
@@ -97,9 +99,9 @@ def local_config():
     url=urlparse(OLLAMA_BASE_URL)
     if (url.scheme not in ("http","https") or url.hostname not in ("127.0.0.1","localhost","::1")
             or url.username or url.password or url.path or url.query or url.fragment):
-        raise HTTPException(503,"Configure Ollama en local sur http://127.0.0.1:11434.")
+        raise HTTPException(503,str(misconfigured("Configure Ollama en local sur http://127.0.0.1:11434.")))
     if not re.fullmatch(r"qwen[\w.:-]*",OLLAMA_MODEL,re.I) or "cloud" in OLLAMA_MODEL.lower():
-        raise HTTPException(503,"Sélectionne un modèle Qwen local, par exemple qwen2.5:3b.")
+        raise HTTPException(503,str(misconfigured("Sélectionne un modèle Qwen local, par exemple qwen2.5:3b.")))
 
 
 def complex_request(q):
@@ -133,7 +135,7 @@ def context(sheets,selected,question,previous):
             data["activity"]=about["activity"]
             data["workbook"][n].update(role=about["role"],one_row=about["row"],meanings=about["meanings"],synonyms=about["synonyms"])
     if len(json.dumps(data,ensure_ascii=False))>(120000 if hosted() else 12500):
-        raise HTTPException(422,"Le schéma dépasse le contexte local. Réduis le nombre de feuilles ou utilise le mode Auto pour les calculs directs.")
+        raise HTTPException(422,TOO_LARGE)
     return data
 
 
@@ -243,7 +245,7 @@ def analyze(sheets,selected,question,previous=None):
     if ctx not in (4096,8192):
         ctx=4096
     if len(json.dumps(data,ensure_ascii=False))>8000 and ctx==4096 and not hosted():
-        raise HTTPException(422,"Schéma volumineux. Réduis le classeur ou configure SHEETFORGE_NUM_CTX=8192 si la mémoire le permet.")
+        raise HTTPException(422,TOO_LARGE)
     messages=[{"role":"system","content":SYSTEM+(HOSTED if hosted() else "")},{"role":"user","content":json.dumps(data,ensure_ascii=False)}]
     usage={"model":model_name(OLLAMA_MODEL),"api_calls":0,"total_tokens":0}
     for attempt in range(2):
@@ -256,14 +258,14 @@ def analyze(sheets,selected,question,previous=None):
                       requests.post(OLLAMA_BASE_URL+"/api/chat",json=payload,timeout=timeout,allow_redirects=False))
             if response.status_code==404:
                 usage["total_tokens"]=None
-                raise failure(503,"Modèle absent. Lance ollama pull "+OLLAMA_MODEL,usage,start)
+                raise failure(503,str(misconfigured("Modèle absent. Lance ollama pull "+OLLAMA_MODEL)),usage,start)
             response.raise_for_status()
         except requests.RequestException as exc:
             usage["total_tokens"]=None
             if isinstance(exc,AIRefusal):
                 usage["api_calls"]-=1
             reason=(str(exc) if isinstance(exc,AIRefusal) else "Gemini ne répond pas. Réessaie dans un instant." if hosted()
-                    else "Qwen indisponible. Vérifie Ollama et le modèle "+OLLAMA_MODEL+".")
+                    else str(misconfigured("Vérifie Ollama et le modèle "+OLLAMA_MODEL+".")))
             raise failure(503,reason,usage,start) from exc
         try:
             raw=None
@@ -288,7 +290,7 @@ def analyze(sheets,selected,question,previous=None):
                 usage["total_tokens"]=None
             issue=str(exc)[:160] if type(exc) is ValueError else "Structure invalide. Respecte le schéma JSON."
             if attempt:
-                raise failure(422,"Je ne peux pas confirmer ce résultat. "+issue,usage,start) from exc
+                raise failure(422,"Je ne peux pas confirmer ce résultat. "+(issue if type(exc) is ValueError else "Reformule ta question."),usage,start) from exc
             if isinstance(raw,str) and len(raw)<=1600:
                 messages.append({"role":"assistant","content":raw})
             messages.append({"role":"user","content":json.dumps({"validation_error":issue,"allowed_sheets":list(sheets),"instruction":"Replan from the original question. Fix this error or clarify."})})
