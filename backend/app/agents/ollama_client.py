@@ -116,30 +116,30 @@ def ask_ollama(
     except requests.exceptions.Timeout as error:
 
         raise OllamaError(
-            "The AI model timed out."
+            "L’IA n’a pas répondu à temps. Réessaie dans un instant."
         ) from error
 
     except requests.exceptions.ConnectionError as error:
 
         raise OllamaError(
-            "Unable to connect to the AI model."
+            "Connexion à l’IA impossible. Réessaie dans un instant."
         ) from error
 
     except requests.exceptions.HTTPError as error:
 
         raise OllamaError(
-            "Ollama returned an HTTP error. "
-            "Check the installed model."
+            "Ollama a renvoyé une erreur. "
+            "Vérifie que le modèle est installé."
         ) from error
 
     except (ValidationError, ValueError, KeyError, TypeError) as error:
 
         raise OllamaError(
-            "The AI returned an invalid response."
+            "L’IA a renvoyé une réponse inexploitable. Reformule ta demande."
         ) from error
 
     except requests.exceptions.RequestException as error:
 
         raise OllamaError(
-            "Communication with the AI model failed."
+            "La communication avec l’IA a échoué."
         ) from error

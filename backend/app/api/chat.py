@@ -83,13 +83,13 @@ def chat_workbook(
     """Explain or preview one rule. No worksheet rows are sent to the model."""
     content = file.file.read(MAX_FILE_SIZE + 1)
     if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(413, "File size exceeds 5 MB.")
+        raise HTTPException(413, "Le fichier dépasse 5 Mo.")
     try:
         sheets = read_excel_file(file.filename or "", content, header_row=header_row)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except (BadZipFile, ParseError, InvalidFileException, KeyError, IndexError, EOFError) as exc:
-        raise HTTPException(422, "Invalid workbook.") from exc
+        raise HTTPException(422, "Le fichier Excel est endommagé ou invalide.") from exc
 
     report = {name: {"header_row": f.attrs["header_row"], "header_edits": f.attrs["header_edits"]}
               for name, f in sheets.items()}

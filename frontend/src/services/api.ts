@@ -24,7 +24,7 @@ export async function upload<T>(path: string, file: File, headerRow?: number,
       watchSession(response.status);
       const detail = data?.detail;
       throw new Error(typeof detail === "string" ? detail : Array.isArray(detail)
-        ? detail.map(item => item.msg).join(" · ") : "Réponse API invalide · HTTP " + response.status);
+        ? "Demande refusée. Vérifie les valeurs saisies." : "Réponse API invalide · HTTP " + response.status);
     }
     return data as T;
   } catch (error) {

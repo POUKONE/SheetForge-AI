@@ -42,7 +42,7 @@ function RulePreview({
         "
       >
         <h2 className="text-2xl font-bold">
-          Rule preview
+          Aperçu de la règle
         </h2>
 
         {proposal && (
@@ -55,7 +55,7 @@ function RulePreview({
             "
           >
             <Clock3 size={17} />
-            Pending approval
+            En attente de validation
           </span>
         )}
       </div>
@@ -69,7 +69,7 @@ function RulePreview({
         />
 
         <span className="text-sm text-muted">
-          Source: {rule.source}
+          Source · {rule.source}
         </span>
 
       </div>
@@ -84,7 +84,7 @@ function RulePreview({
         <div className="rounded-xl bg-gray-100 p-5">
 
           <p className="mb-3 text-sm text-muted">
-            Current rule
+            Règle actuelle
           </p>
 
           <code className="text-xl font-semibold">
@@ -106,7 +106,7 @@ function RulePreview({
           "
         >
           <p className="mb-3 text-sm text-primary">
-            Proposed rule
+            Règle proposée
           </p>
 
           <code
@@ -119,7 +119,7 @@ function RulePreview({
                 {rule.input} {rule.operator} {proposal.proposed_threshold}
               </>
             ) : (
-              "No change"
+              "Aucun changement"
             )}
           </code>
 
@@ -130,7 +130,7 @@ function RulePreview({
       <div className="mt-8 flex-1">
 
         <h3 className="mb-3 text-lg font-semibold">
-          Business impact
+          Effet sur les données
         </h3>
 
         {preview ? (
@@ -149,7 +149,7 @@ function RulePreview({
             <p className="text-sm text-muted">Simulation uniquement. Le fichier reste inchangé.</p>
           </div>
         ) : <p className="leading-relaxed text-muted">
-          Propose un seuil dans AI Builder pour voir son effet sur « {rule.output} ».
+          Propose un seuil dans l’assistant de règles pour voir son effet sur « {rule.output} ».
         </p>}
 
       </div>
@@ -171,7 +171,7 @@ function RulePreview({
             transition-colors hover:bg-gray-50
           "
         >
-          Reject change
+          Refuser le changement
         </button>
 
         <button
@@ -184,7 +184,7 @@ function RulePreview({
             font-semibold text-white
           "
         >
-          Approve & Build
+          Valider et créer
           <ArrowRight size={19} />
         </button>
 

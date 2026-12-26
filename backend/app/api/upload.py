@@ -49,7 +49,7 @@ def analyze_excel(
     if not filename.lower().endswith(".xlsx"):
         raise HTTPException(
             status_code=400,
-            detail="Only .xlsx files are supported.",
+            detail="Seuls les fichiers .xlsx sont acceptés.",
         )
 
     content = file.file.read(MAX_FILE_SIZE + 1)
@@ -57,13 +57,13 @@ def analyze_excel(
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail="File size exceeds 5 MB.",
+            detail="Le fichier dépasse 5 Mo.",
         )
 
     if not content:
         raise HTTPException(
             status_code=400,
-            detail="The uploaded file is empty.",
+            detail="Le fichier est vide.",
         )
 
     try:
@@ -87,7 +87,7 @@ def analyze_excel(
     ) as error:
         raise HTTPException(
             status_code=422,
-            detail="Invalid or corrupted Excel workbook.",
+            detail="Le fichier Excel est endommagé ou invalide.",
         ) from error
 
 from .preparation import router as preparation_router

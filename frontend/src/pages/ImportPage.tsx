@@ -51,7 +51,7 @@ function ImportPage({
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }), 1);
     } catch {
-      setDemoError("Could not load the demo workbook. Check the demo files and try again.");
+      setDemoError("Le classeur de démonstration n’a pas pu être chargé. Réessaie dans un instant.");
     } finally {
       setFetching(false);
     }
@@ -87,7 +87,7 @@ function ImportPage({
               tracking-[0.2em] md:text-lg
             "
           >
-            New project
+            Nouveau projet
           </span>
         </div>
 
@@ -99,9 +99,9 @@ function ImportPage({
             md:text-5xl xl:text-6xl
           "
         >
-          Turn your spreadsheet
+          Transforme ton classeur
           <br />
-          into a working app.
+          en application.
         </h1>
 
         <p
@@ -111,8 +111,8 @@ function ImportPage({
             md:text-xl lg:text-2xl
           "
         >
-          Import your spreadsheet, review its rules,
-          and build an app your team can use.
+          Importe ton fichier Excel, vérifie ses règles
+          et crée une application prête à l’emploi.
         </p>
 
         {ai?.hosted && <p className="mb-4 text-sm text-muted">{privacyNotice(ai)}</p>}
@@ -171,11 +171,11 @@ function ImportPage({
           className="animate-spin"
         />
 
-        Analyzing workbook...
+        Analyse du classeur…
       </>
     ) : (
       <>
-        Analyze workbook
+        Analyser le classeur
         <ArrowRight size={22} />
       </>
     )}
@@ -207,7 +207,7 @@ function ImportPage({
           />
 
           <span className="underline underline-offset-4">
-            Try the demo workbook
+            Essayer le classeur de démonstration
           </span>
         </button>
 
@@ -226,25 +226,25 @@ function ImportPage({
         >
           <header className="flex items-center justify-between gap-3 px-5 py-4">
             <div>
-              <h2 id="demo-title" className="text-xl font-bold">Energy Monitor</h2>
-              <p className="text-sm text-muted">SheetForge walkthrough · English · 2 min 09 s</p>
+              <h2 id="demo-title" className="text-xl font-bold">Suivi de l’énergie</h2>
+              <p className="text-sm text-muted">Visite guidée de SheetForge · vidéo en anglais · 2 min 09 s</p>
             </div>
-            <button type="button" aria-label="Close demo" onClick={() => demo.current?.close()}
+            <button type="button" aria-label="Fermer la démonstration" onClick={() => demo.current?.close()}
               className="cursor-pointer rounded-full border border-border p-2 hover:bg-gray-100">
               <X size={20} />
             </button>
           </header>
-          <video ref={player} controls playsInline preload="none" aria-label="SheetForge walkthrough with English captions"
+          <video ref={player} controls playsInline preload="none" aria-label="Visite guidée de SheetForge, sous-titrée en anglais"
             className="block max-h-[57dvh] w-full bg-black" style={{aspectRatio: "1360 / 1000"}} />
           <footer className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div className="text-sm">
-              <p className="mb-1">2 sites · 4 readings · Synthetic data</p>
-              <a className="text-primary underline" href={demoPath + workbook} download>Download Excel</a>
-              <a className="ml-4 text-primary underline" href={video} download>Download video</a>
+              <p className="mb-1">2 sites · 4 relevés · Données fictives</p>
+              <a className="text-primary underline" href={demoPath + workbook} download>Télécharger le classeur</a>
+              <a className="ml-4 text-primary underline" href={video} download>Télécharger la vidéo</a>
             </div>
             <button type="button" disabled={fetching || loading} onClick={tryWorkbook}
               className="flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
-              {fetching ? "Loading…" : "Open demo workbook"} <ArrowRight size={18} />
+              {fetching ? "Chargement…" : "Ouvrir le classeur"} <ArrowRight size={18} />
             </button>
           </footer>
           {demoError && <p role="alert" className="px-5 pb-4 text-red-700">{demoError}</p>}
@@ -262,7 +262,7 @@ function ImportPage({
       <div
     className="hero-illustration"
     role="img"
-    aria-label="Spreadsheet transforming into a business application"
+    aria-label="Un classeur Excel qui se transforme en application métier"
   />
     </section>
         </main>

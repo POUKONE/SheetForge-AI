@@ -8,8 +8,8 @@ type NavbarProps = {
 
 const steps = [
   { id: 1, label: "Import" },
-  { id: 2, label: "Review" },
-  { id: 3, label: "Preview" },
+  { id: 2, label: "Vérification" },
+  { id: 3, label: "Aperçu" },
 ];
 
 function Navbar({ currentStep }: NavbarProps) {
@@ -54,7 +54,7 @@ function Navbar({ currentStep }: NavbarProps) {
 
         {/* Indicateur de progression */}
         <nav
-          aria-label="Project progress"
+          aria-label="Progression du projet"
           className="
             order-3 flex w-full items-center
             justify-center lg:order-2 lg:w-auto
@@ -128,7 +128,7 @@ function Navbar({ currentStep }: NavbarProps) {
         <div className="order-2 flex items-center gap-5 lg:order-3">
           <button
             type="button"
-            aria-label="Help"
+            aria-label="Aide"
             onClick={() => helpDialog.current?.showModal()}
             className="text-heading transition-colors hover:text-primary"
           >
@@ -159,11 +159,11 @@ function Navbar({ currentStep }: NavbarProps) {
       >
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-xl font-bold">
-            How it works
+            Comment ça marche
           </h2>
 
           <button
-            aria-label="Close"
+            aria-label="Fermer"
             onClick={() => helpDialog.current?.close()}
           >
             <X size={22} />
@@ -171,9 +171,9 @@ function Navbar({ currentStep }: NavbarProps) {
         </div>
 
         <ol className="list-decimal space-y-3 pl-5 text-muted">
-          <li>Import your Excel workbook.</li>
-          <li>Review and customize your business rules.</li>
-          <li>Preview and export your application.</li>
+          <li>Importe ton classeur Excel.</li>
+          <li>Vérifie les données et ajuste tes règles métier.</li>
+          <li>Crée ton application, puis exporte-la si besoin.</li>
         </ol>
       </dialog>
     </header>

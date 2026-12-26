@@ -90,7 +90,7 @@ export function useBusinessAgent(
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to process your request."
+          : "Ta demande n’a pas pu être traitée."
       );
 
     } finally {
