@@ -5,7 +5,10 @@ export type Field={name:string;meaning?:string;unit?:string;kind:string;role:str
   rule:null|{input:string;operator:string;current_threshold:number;true_value:string;false_value:string}};
 export type Module={sheet:string;title:string;grain:string;fields:Field[];measure:string;group:string;agg:"count"|"sum"|"mean";editable:boolean};
 export type Proposal={title:string;about:string;modules:(Omit<Module,"title"|"agg">&{title?:string;agg?:Module["agg"];role?:string;useful?:boolean;rows:number;unresolved:number})[];links:{sheet:string;key:string;parent:string;target:string;label:string;name?:string|null}[]};
-export type AppInfo={title:string;about?:string;version:number;modules:Module[];links:{child:number;parent:number;label:string}[]};
+/** Optional tabs. The overview and the settings are always there. */
+export type Tab="analytics"|"records"|"assistant";
+export const TABS:Tab[]=["analytics","records","assistant"];
+export type AppInfo={title:string;about?:string;version:number;tabs?:Tab[];modules:Module[];links:{child:number;parent:number;label:string}[]};
 /** Readable names of linked codes, by column: {Code_Magasin:{M01:"Lyon"}}. */
 export type Names=Record<string,Record<string,string>>;
 export type Row={id:number;source:number|null;values:Value[]};
@@ -37,3 +40,15 @@ export function heading(field:string,names?:Names,fields:Field[]=[]){
 export const format=(n:number|null)=>n===null?"—":new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2}).format(n);
 export const print=(v:Value)=>v===null?"—":typeof v==="boolean"?(v?"Oui":"Non"):String(v);
 export const named=(names:Names|undefined,field:string,v:Value)=>names?.[field]?.[String(v)]??print(v);
+
+export type OwnedApp={key:string;title:string;created:number};
+export async function saveExcel(key:string,title:string){
+  const file=await call<File>(key,"export");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(file);a.download=(title.replace(/[\\/:*?"<>|]+/g," ").trim()||"Application")+".xlsx";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+const monthName=(s:string,style:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat("fr-FR",{...style,timeZone:"UTC"}).format(new Date(s+"-01T00:00:00Z"));
+/** « 2026-01 » becomes « janvier 2026 », or « janv. 26 » under a chart. */
+export const month=(s:string)=>monthName(s,{month:"long",year:"numeric"});
+export const shortMonth=(s:string)=>monthName(s,{month:"short",year:"2-digit"});

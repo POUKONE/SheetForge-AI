@@ -155,3 +155,69 @@ class Apps(TestCase):
             new.headers["X-App-Key"]=self.c.headers["X-App-Key"]
             new.headers["Authorization"]=self.c.headers["Authorization"]
             self.assertEqual(new.get(self.url+"rows?index=1").json()["value"],125)
+
+    def configure(self,expected=200,**changes):
+        body=dict(version=1,title="Mon suivi",about="Pour l’équipe",modules=["Lieux","Mesures"],tabs=["records"])
+        body.update(changes)
+        r=self.c.post(self.url+"settings",json=body)
+        self.assertEqual(r.status_code,expected,r.text)
+        return r.json()
+
+    def test_tabs(self):
+        self.generate()
+        self.assertEqual(self.c.get(self.url+"current").json()["tabs"],["analytics","records","assistant"])
+        self.plan["tabs"]=["assistant","analytics"]
+        self.generate()
+        self.assertEqual(self.c.get(self.url+"current").json()["tabs"],["analytics","assistant"])
+        self.plan["tabs"]=["secret"]
+        self.generate(422)
+
+    def test_apps_created_before_tabs(self):
+        self.generate()
+        from backend.app.api.apps import session
+        with session(self.c.headers["X-App-Key"],True) as (db,spec,_):
+            del spec["tabs"]
+            db.execute("UPDATE app SET config=?",(json.dumps(spec),))
+        self.assertEqual(len(self.c.get(self.url+"current").json()["tabs"]),3)
+
+    def test_settings(self):
+        self.generate()
+        before=self.rows()
+        self.configure()
+        after=self.c.get(self.url+"current").json()
+        self.assertEqual((after["title"],after["about"],after["tabs"],after["version"]),("Mon suivi","Pour l’équipe",["records"],2))
+        self.assertEqual([m["title"] for m in after["modules"]],["Lieux","Mesures"])
+        self.assertEqual(self.c.get(self.url+"mine").json()[0]["title"],"Mon suivi")
+        self.assertEqual((self.rows()["rows"],self.rows()["value"]),(before["rows"],before["value"]))
+
+    def test_settings_refused(self):
+        self.generate()
+        self.configure(409,version=9)
+        self.configure(422,version=1,modules=["Lieux"])
+        self.configure(422,modules=["Lieux"," "])
+        self.configure(422,title="  ")
+        self.configure(422,tabs=["autre"])
+        self.assertEqual(self.c.get(self.url+"current").json()["title"],"Observatoire")
+        sign_in(self.c,"autre@exemple.fr")
+        self.configure(404)
+
+    def test_linked(self):
+        from demo_v6 import create_demo
+        buf=BytesIO()
+        create_demo(buf)
+        self.book=buf.getvalue()
+        self.plan["modules"][0]["fields"]=["Code_Site","Region"]
+        self.plan["modules"][1].update(sheet="Releves",fields=["Site_ID","Date","Energie","Alerte"])
+        self.generate()
+        get=lambda index,id:self.c.get(self.url+"linked",params=dict(index=index,id=id))
+        site=self.rows(0)["rows"][0]
+        children=[r for r in self.rows()["rows"] if r["values"][0]==site["values"][0]]
+        found=get(0,site["id"]).json()
+        self.assertEqual([(x["index"],x["parent"],x["total"]) for x in found],[(1,False,len(children))])
+        self.assertEqual(found[0]["rows"],children)
+        back=get(1,children[0]["id"]).json()
+        self.assertEqual([(x["index"],x["parent"],x["rows"]) for x in back],[(0,True,[site])])
+        # A record of another module is not reachable through the wrong index.
+        self.assertEqual(get(0,children[0]["id"]).status_code,404)
+        sign_in(self.c,"autre@exemple.fr")
+        self.assertEqual(get(0,site["id"]).status_code,404)

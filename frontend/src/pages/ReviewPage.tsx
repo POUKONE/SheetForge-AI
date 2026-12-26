@@ -3,7 +3,9 @@ import DataQuestions from "../components/ui/DataQuestions";
 import { useMemo, useState } from "react";
 import { workbookRules, type RuleGroup } from "../utils/workbookRules";
 import {
+  AppWindow,
   ArrowLeft,
+  Sparkles,
   FileSpreadsheet,
   Database,
   Table2,
@@ -55,7 +57,7 @@ function RuleAgent({ file, rule, headerRow }: {
       <div
         className="
           grid grid-cols-1 gap-6
-          2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]
+          lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]
         "
       >
         <AIBuilder
@@ -93,6 +95,13 @@ function ReviewPage({
   );
 
   const { summary } = analysis;
+  const [tab, setTab] = useState<"create" | "chat" | "analysis">("create");
+  const [asked, setAsked] = useState(false);
+  function open(next: typeof tab) {
+    setTab(next);
+    if (next === "chat") setAsked(true);
+    window.scrollTo(0, 0);
+  }
 
   const metrics = [
     {
@@ -128,53 +137,39 @@ function ReviewPage({
   ];
 
 
+  const sections = [
+    { id: "create", name: "Créer l’application", icon: AppWindow },
+    { id: "chat", name: "Assistant", icon: Sparkles },
+    { id: "analysis", name: "Détail du classeur", icon: Table2 },
+  ] as const;
+
   return (
-    <main className="mx-auto grid max-w-[1800px] grid-cols-1 items-start gap-6 px-4 py-6 lg:grid-cols-[minmax(360px,35%)_minmax(0,1fr)] lg:px-7">
-      <aside aria-label="Assistant de données" className="min-w-0 lg:sticky lg:top-5">
-        <DataQuestions file={file} sheets={analysis.data_profile.sheets} headerRow={headerRow} />
-      </aside>
-      <div className="min-w-0">
-
-      <button
-        onClick={onBack}
-        className="
-          mb-8 flex items-center gap-2
-          font-medium text-muted hover:text-primary
-        "
-      >
-        <ArrowLeft size={20} />
-        Retour à la préparation
-      </button>
-
-      <div className="mb-10">
-        <h1
-          className="
-            text-4xl font-extrabold
-            tracking-tight text-heading
-          "
-        >
-          Analyse du classeur
-        </h1>
-
-        <div className="mt-4 flex items-center gap-3">
-          <FileSpreadsheet
-            size={24}
-            className="text-primary"
-          />
-
-          <span className="break-all text-lg text-muted">
-            {analysis.filename}
-          </span>
+    <main className="ui review">
+      <div className="mx-auto w-full max-w-[1280px] px-4 pt-4 md:px-8">
+        <div className="mb-1 flex items-center gap-2">
+          <button className="ui-btn plain icon" onClick={onBack} aria-label="Retour à la préparation" title="Retour à la préparation">
+            <ArrowLeft size={20} />
+          </button>
+          <span className="truncate font-semibold">{analysis.filename}</span>
+        </div>
+        <div className="ui-tabs" role="tablist" aria-label="Que faire de ce classeur">
+          {sections.map(({ id, name, icon: Icon }) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => open(id)}><Icon size={17} />{name}</button>
+          ))}
         </div>
       </div>
-
-      <Builder file={file} headerRow={headerRow}/>
+      {/* Chaque onglet reste en place, pour garder la saisie et la discussion. */}
+      <div hidden={tab !== "create"} className="mx-auto max-w-[1280px] px-4 py-6 md:px-8"><Builder file={file} headerRow={headerRow} /></div>
+      {asked && <div hidden={tab !== "chat"} className="review-chat">
+        <DataQuestions file={file} sheets={analysis.data_profile.sheets} headerRow={headerRow} />
+      </div>}
+      <div hidden={tab !== "analysis"} className="mx-auto max-w-[1280px] px-4 py-6 md:px-8">
       {/* Indicateurs */}
 
       <section
         className="
           grid grid-cols-2 gap-4
-          md:grid-cols-3 2xl:grid-cols-6
+          md:grid-cols-3 xl:grid-cols-6
         "
       >
         {metrics.map((metric) => {
@@ -186,7 +181,7 @@ function ReviewPage({
               key={metric.label}
               className="
                 rounded-2xl border border-border
-                bg-white p-5 shadow-sm
+                bg-white p-4
               "
             >
               <Icon
@@ -198,7 +193,7 @@ function ReviewPage({
                 {metric.label}
               </p>
 
-              <h2 className="mt-2 text-3xl font-bold">
+              <h2 className="mt-1 text-xl font-bold">
                 {metric.value.toLocaleString("fr-FR")}
               </h2>
             </article>
@@ -259,10 +254,10 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-6 text-2xl font-bold">
+        <h2 className="mb-6 text-xl font-bold">
           Feuilles détectées
         </h2>
 
@@ -332,10 +327,10 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-5 text-2xl font-bold">
+        <h2 className="mb-5 text-xl font-bold">
           Formules détectées
         </h2>
 
@@ -388,10 +383,10 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-5 text-2xl font-bold">
+        <h2 className="mb-5 text-xl font-bold">
           Relations suggérées
         </h2>
 

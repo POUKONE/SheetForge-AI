@@ -47,10 +47,15 @@ class Selection(Strict):
     editable:bool=False
 
 
+Tab=Literal["analytics","records","assistant"]
+TABS=["analytics","records","assistant"]
+
+
 class Blueprint(Strict):
     title:str=Field(min_length=1,max_length=120)
     about:str=Field("",max_length=700)
     modules:list[Selection]=Field(min_length=1,max_length=10)
+    tabs:list[Tab]=Field(default_factory=lambda:list(TABS),max_length=3)
     approved:bool
 
 
@@ -177,7 +182,8 @@ def compile_app(plan,proposal):
         parent=next((i for i,m in enumerate(plan.modules) if m.sheet==e["parent"] and e["target"] in m.fields),None)
         if child is not None and parent is not None:
             links.append(dict(child=child,parent=parent,key=e["key"],target=e["target"],label=e["label"]))
-    return dict(title=plan.title.strip(),about=plan.about.strip(),modules=modules,links=links)
+    return dict(title=plan.title.strip(),about=plan.about.strip(),modules=modules,links=links,
+                tabs=[t for t in TABS if t in plan.tabs])
 
 
 def db_path(key):
@@ -307,7 +313,64 @@ def claim(x_app_key:str=Header(...),user=Depends(current_user)):
 @router.get("/current")
 def current(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (_,spec,version):
-        return {**spec,"version":version}
+        return {"tabs":TABS,**spec,"version":version}
+
+
+class Settings(Strict):
+    version:int
+    title:str=Field(min_length=1,max_length=120)
+    about:str=Field("",max_length=700)
+    modules:list[str]=Field(min_length=1,max_length=10)
+    tabs:list[Tab]=Field(max_length=3)
+
+
+@router.post("/settings")
+def configure(req:Settings,x_app_key:str=Depends(owned_key)):
+    """Names and tabs only. The fields, rules and records stay as approved."""
+    titles=[t.strip() for t in req.modules]
+    if not req.title.strip() or any(not 1<=len(t)<=72 for t in titles):
+        fail("Donne un nom à l’application et à chaque module, 72 caractères au maximum par module.")
+    with session(x_app_key,True) as (db,spec,version):
+        if req.version!=version:
+            fail("Données modifiées ailleurs. Recharge la page.",409)
+        if len(titles)!=len(spec["modules"]):
+            fail("Modules incomplets.")
+        for m,title in zip(spec["modules"],titles):
+            m["title"]=title
+        spec.update(title=req.title.strip(),about=req.about.strip(),tabs=[t for t in TABS if t in req.tabs])
+        db.execute("UPDATE app SET config=?,version=version+1",(json.dumps(spec,ensure_ascii=False),))
+        result={**spec,"version":version+1}
+    owners.rename_app(x_app_key,result["title"])
+    return result
+
+
+@router.get("/linked")
+def linked(index:int,id:int,x_app_key:str=Depends(owned_key)):
+    """Records joined to one record by the approved links, ten at most for each link."""
+    with session(x_app_key) as (db,spec,_version):
+        m=module(spec,index)
+        record=db.execute("SELECT data FROM records WHERE module=? AND id=?",(index,id)).fetchone()
+        if not record:
+            fail("Fiche absente.",404)
+        data=json.loads(record[0])
+        fields=[f["name"] for f in m["fields"]]
+        found=[]
+        for edge in spec["links"]:
+            for here,mine,there,theirs in (("child","key","parent","target"),("parent","target","child","key")):
+                if edge[here]!=index or data[fields.index(edge[mine])] is None:
+                    continue
+                other=module(spec,edge[there])
+                base=" FROM records WHERE module=? AND "+expr(other,edge[theirs])+"=?"
+                args=(edge[there],data[fields.index(edge[mine])])
+                rows=[dict(id=i,source=s,values=json.loads(d)) for i,s,d in
+                      db.execute("SELECT id,source,data"+base+" ORDER BY id LIMIT 10",args)]
+                names={}
+                for field,(_column,known) in linked_names(db,spec,edge[there],expr).items():
+                    at=[f["name"] for f in other["fields"]].index(field)
+                    names[field]={c:known[c] for c in {str(x["values"][at]) for x in rows} if c in known}
+                found.append(dict(index=edge[there],field=edge[theirs],parent=there=="parent",
+                                  total=db.execute("SELECT count(*)"+base,args).fetchone()[0],rows=rows,names=names))
+        return found
 
 
 @router.get("/rows")

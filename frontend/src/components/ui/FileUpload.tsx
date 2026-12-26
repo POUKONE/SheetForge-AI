@@ -108,10 +108,10 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={`
-          flex min-h-[260px] w-full flex-col
+          flex min-h-[220px] w-full flex-col
           items-center justify-center
           rounded-2xl border-2 border-dashed
-          p-8 text-center transition-all duration-300
+          p-6 text-center transition-all duration-300
           ${
             isDragging
               ? "border-primary bg-primary-light"
@@ -122,16 +122,16 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
         {!file ? (
           <>
             <Upload
-              size={46}
+              size={36}
               strokeWidth={2}
-              className="mb-4 text-primary"
+              className="mb-3 text-primary"
             />
 
-            <h2 className="text-xl font-bold text-heading md:text-2xl">
+            <h2 className="text-xl font-bold text-heading">
               Dépose ton fichier Excel ici
             </h2>
 
-            <p className="mt-2 text-base text-muted">
+            <p className="mt-1 text-sm text-muted">
               .xlsx · 5 Mo maximum
             </p>
 
@@ -139,8 +139,8 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
               type="button"
               onClick={() => inputRef.current?.click()}
               className="
-                mt-6 rounded-xl bg-primary
-                px-12 py-3.5 text-lg font-semibold
+                mt-5 rounded-xl bg-primary
+                px-8 py-3 text-base font-semibold
                 text-white transition-all duration-200
                 hover:bg-primary-dark
                 active:scale-95

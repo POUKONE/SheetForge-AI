@@ -65,12 +65,12 @@ export default function PreparePage({onBack,review,setReview,...original}:Sessio
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   }
   if(review)return <ReviewPage {...current} onBack={()=>setReview(false)}/>;
-  return <main className="prep">
+  return <main className="ui prep">
     <div className="pbar"><div><small>PRÉPARATION FACULTATIVE</small>
       <h1>{file.name}</h1><p>{history.length?"Copie de travail":"Fichier original"} · L’original reste intact.</p></div>
       <button disabled={busy} onClick={onBack}>Changer de fichier</button>
       <button disabled={busy} onClick={download}>Télécharger</button>
-      <button className="primary" disabled={busy||!!preview?.candidate} onClick={()=>setReview(true)}>Continuer vers l’analyse →</button>
+      <button className="primary" disabled={busy||!!preview?.candidate} onClick={()=>setReview(true)}>Continuer vers la création →</button>
     </div>
     <Discovery file={file} headerRow={headerRow}/>
     <fieldset disabled={busy} aria-busy={busy}>

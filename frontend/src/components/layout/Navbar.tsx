@@ -17,16 +17,16 @@ function Navbar({ currentStep }: NavbarProps) {
   const helpDialog = useRef<HTMLDialogElement>(null);
 
   return (
-    <header className="w-full border-b border-border bg-white">
+    <header className="sticky top-0 z-20 w-full border-b border-border bg-white">
       <div
         className="
           mx-auto flex max-w-[1600px] flex-wrap
-          items-center justify-between gap-5
-          px-6 py-5 lg:px-12
+          items-center justify-between gap-x-3 gap-y-2 md:gap-x-5
+          px-4 py-2.5 md:px-8
         "
       >
         {/* Logo SheetForge */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div
             className="sheetforge-logo"
             aria-hidden="true"
@@ -39,14 +39,14 @@ function Navbar({ currentStep }: NavbarProps) {
           <div className="flex items-start">
             <span
               className="
-                text-2xl font-extrabold
-                tracking-tight text-heading lg:text-3xl
+                text-lg font-extrabold sm:text-xl
+                tracking-tight text-heading md:text-2xl
               "
             >
               SheetForge
             </span>
 
-            <span className="ml-1 text-lg font-bold text-primary">
+            <span className="ml-1 text-sm font-bold text-primary">
               AI
             </span>
           </div>
@@ -76,7 +76,7 @@ function Navbar({ currentStep }: NavbarProps) {
                       flex h-7 w-7 items-center justify-center
                       rounded-full border text-sm font-semibold
                       transition-all duration-300
-                      md:h-9 md:w-9 md:text-base
+                      lg:h-8 lg:w-8
                       ${
                         isActive
                           ? "border-primary bg-primary text-white"
@@ -87,7 +87,7 @@ function Navbar({ currentStep }: NavbarProps) {
                     `}
                   >
                     {isCompleted ? (
-                      <Check size={18} />
+                      <Check size={16} />
                     ) : (
                       step.id
                     )}
@@ -95,7 +95,7 @@ function Navbar({ currentStep }: NavbarProps) {
 
                   <span
                     className={`
-                      text-xs md:text-base
+                      text-xs sm:text-sm
                       ${
                         isActive
                           ? "font-bold text-primary"
@@ -110,7 +110,7 @@ function Navbar({ currentStep }: NavbarProps) {
                 {index < steps.length - 1 && (
                   <div
                     className={`
-                      mx-2 h-px w-4 md:mx-5 md:w-16
+                      mx-1.5 h-px w-2 sm:mx-2 sm:w-4 lg:mx-4 lg:w-12
                       ${
                         isCompleted
                           ? "bg-primary"
@@ -125,21 +125,21 @@ function Navbar({ currentStep }: NavbarProps) {
         </nav>
 
         {/* Aide et profil */}
-        <div className="order-2 flex items-center gap-5 lg:order-3">
+        <div className="order-2 flex items-center gap-2 sm:gap-3 lg:order-3">
           <button
             type="button"
             aria-label="Aide"
             onClick={() => helpDialog.current?.showModal()}
             className="text-heading transition-colors hover:text-primary"
           >
-            <CircleHelp size={30} strokeWidth={1.5} />
+            <CircleHelp size={26} strokeWidth={1.6} />
           </button>
 
           <button
             type="button"
             onClick={() => openAccount()}
             className="
-              rounded-full bg-heading px-5 py-2.5 text-sm
+              whitespace-nowrap rounded-xl bg-heading px-3 py-2.5 text-[13px] sm:px-4 sm:text-sm
               font-semibold text-white
             "
           >

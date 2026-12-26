@@ -1,8 +1,8 @@
 import { privacyNotice, useAI } from "../hooks/useAI";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
-  Table2,
+  AppWindow,
   CirclePlay,
   X,
   ArrowRight,
@@ -11,15 +11,22 @@ import {
 } from "lucide-react";
 
 import FileUpload from "../components/ui/FileUpload";
+import AppPreview from "../generated/AppPreview";
+import { call, TABS, type OwnedApp } from "../generated/model";
 
 
-
+const STEPS = [
+  ["Importe ton classeur", "Feuilles, colonnes, formules et liens sont repérés pour toi."],
+  ["Choisis ce que tu gardes", "Modules, champs, indicateurs et onglets, avec un aperçu à chaque étape."],
+  ["Travaille dedans", "Tableau de bord, fiches à modifier, analyses et assistant, sur ordinateur comme sur téléphone."],
+];
 
 type ImportPageProps = {
   onAnalyze: (file: File, headerRow?: number) => Promise<void>;
   loading: boolean;
   error: string;
   onReset: () => void;
+  user: string | null | undefined;
 };
 
 function ImportPage({
@@ -27,6 +34,7 @@ function ImportPage({
   loading,
   error,
   onReset,
+  user,
 }: ImportPageProps) {
   const ai = useAI();
   const demo = useRef<HTMLDialogElement>(null);
@@ -62,41 +70,16 @@ function ImportPage({
     useState<File | null>(null);
 
   return (
-    <main
-      className="
-        mx-auto grid min-h-[calc(100vh-85px)]
-        max-w-[1600px] grid-cols-1
-        items-center gap-12
-        px-6 py-12
-        lg:grid-cols-2 lg:px-16
-      "
-    >
+    <main className="mx-auto max-w-[1280px] px-4 pb-20 md:px-8">
+    <div className="grid grid-cols-1 items-center gap-10 py-10 lg:min-h-[calc(100dvh-90px)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       {/* Partie gauche */}
       <section className="w-full max-w-[650px]">
-        <div
-          className="
-            mb-7 flex items-center gap-4
-            text-primary
-          "
-        >
-          <Table2 size={36} strokeWidth={1.8} />
-
-          <span
-            className="
-              text-sm font-bold uppercase
-              tracking-[0.2em] md:text-lg
-            "
-          >
-            Nouveau projet
-          </span>
-        </div>
-
         <h1
           className="
             text-4xl font-extrabold
-            leading-[1.1] tracking-[-0.045em]
+            leading-[1.1] tracking-[-0.035em]
             text-heading
-            md:text-5xl xl:text-6xl
+            md:text-5xl
           "
         >
           Transforme ton classeur
@@ -106,9 +89,8 @@ function ImportPage({
 
         <p
           className="
-            mb-10 mt-6 text-lg
+            mb-7 mt-4 text-lg
             leading-relaxed text-muted
-            md:text-xl lg:text-2xl
           "
         >
           Importe ton fichier Excel, vérifie ses règles
@@ -196,13 +178,12 @@ function ImportPage({
             }
           }}
           className="
-            mt-7 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
+            mt-5 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
             text-base font-medium text-heading
-            md:text-lg
           "
         >
           <CirclePlay
-            size={28}
+            size={24}
             className="text-primary"
           />
 
@@ -255,7 +236,7 @@ function ImportPage({
       {/* Illustration 3D */}
       <section
         className="
-            relative flex w-full
+            relative hidden w-full lg:flex
             items-center justify-center
     "
 >
@@ -265,7 +246,58 @@ function ImportPage({
     aria-label="Un classeur Excel qui se transforme en application métier"
   />
     </section>
-        </main>
+    </div>
+
+      {user && <MyApps key={user} />}
+
+      <section className="ui grid grid-cols-1 items-center gap-8 border-t border-border py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div>
+          <h2 className="!text-2xl">Une vraie application, pas une feuille de plus</h2>
+          <ol className="mt-6 grid gap-5">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="flex gap-4">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-light text-sm font-bold text-primary-dark">{i + 1}</span>
+                <div><h3>{title}</h3><p className="ui-soft">{text}</p></div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <figure>
+          <AppPreview title="Suivi des ventes" tabs={TABS} modules={[
+            { title: "Commandes", count: "Commandes", metric: "Somme · Montant", editable: true },
+            { title: "Clients", count: "Clients", metric: "", editable: true },
+          ]} />
+          <figcaption className="ui-soft mt-3 text-center">Exemple d’application, avec ses onglets et ses données.</figcaption>
+        </figure>
+      </section>
+    </main>
+  );
+}
+
+/** Apps of the signed-in account, to go straight back to work. */
+function MyApps() {
+  const [apps, setApps] = useState<OwnedApp[]>([]);
+  useEffect(() => {
+    let live = true;
+    // Optional here: « Mes applications » reports the errors.
+    call<OwnedApp[]>("", "mine").then(r => { if (live) setApps(r); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (!apps.length) return null;
+  return (
+    <section className="ui pb-14">
+      <h2 className="mb-4 !text-2xl">Reprendre une application</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {apps.slice(0, 6).map(app => (
+          <a key={app.key} href={"#/app/" + app.key} className="ui-card flex items-center gap-4 !p-4 hover:border-primary">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary-light text-primary"><AppWindow size={22} /></span>
+            <span className="min-w-0"><b className="block truncate">{app.title}</b>
+              <span className="ui-soft">Créée le {new Date(app.created * 1000).toLocaleDateString("fr-FR")}</span></span>
+          </a>
+        ))}
+      </div>
+      {apps.length > 6 && <p className="ui-soft mt-3">Les autres sont dans « Mes applications », en haut de la page.</p>}
+    </section>
   );
 }
 

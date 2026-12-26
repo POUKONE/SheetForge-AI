@@ -12,13 +12,14 @@ export function watchSession(status: number) {
 }
 
 export async function upload<T>(path: string, file: File, headerRow?: number,
-  fields: Record<string, string> = {}, timeout = 60000): Promise<T> {
+  fields: Record<string, string> = {}, timeout = 60000, stop?: AbortSignal): Promise<T> {
   const form = new FormData();
   form.set("file", file);
   if (headerRow !== undefined) form.set("header_row", String(headerRow));
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  stop?.addEventListener("abort", () => controller.abort());
   try {
     const response = await fetch(base + path, { method: "POST", headers: await authHeader(), body: form, signal: controller.signal });
     const data = await response.json().catch(() => null);
@@ -30,6 +31,7 @@ export async function upload<T>(path: string, file: File, headerRow?: number,
     }
     return data as T;
   } catch (error) {
+    if (stop?.aborted) throw new Error("Réponse arrêtée.");
     if (controller.signal.aborted) throw new Error("Délai dépassé. Réessaie dans un instant.");
     if (error instanceof TypeError) throw new Error(OFFLINE);
     throw error;

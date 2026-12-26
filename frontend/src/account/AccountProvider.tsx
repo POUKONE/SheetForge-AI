@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { call } from "../generated/model";
+import { call, type OwnedApp } from "../generated/model";
 import { SIGNED_OUT } from "../services/api";
 import { logout } from "./actions";
 import { AccountContext } from "./context";
@@ -11,7 +11,6 @@ import { supabase } from "./supabase";
 import "./account.css";
 
 type Usage = Record<"apps" | "imports", { used: number; limit: number }>;
-type OwnedApp = { key: string; title: string; created: number };
 
 function OwnedApps({ close }: { close: () => void }) {
   const [apps, setApps] = useState<OwnedApp[]>();

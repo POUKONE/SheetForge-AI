@@ -42,6 +42,11 @@ def detach_app(key):
         db.execute("DELETE FROM apps WHERE key=?",(key,))
 
 
+def rename_app(key,title):
+    with store() as db:
+        db.execute("UPDATE apps SET title=? WHERE key=?",(title,key))
+
+
 def user_apps(user_id):
     with store() as db:
         return [dict(key=k,title=t,created=c) for k,t,c in

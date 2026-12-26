@@ -11,7 +11,7 @@
 .account-form label{display:grid;gap:6px;font-size:14px;font-weight:600}
 .account-form input{padding:11px 13px;border:1px solid #aab5b0;border-radius:10px;font-size:16px;font-weight:400;background:#fff}
 .account-form input:focus-visible,.account-page a:focus-visible,.account-dialog a:focus-visible{outline:3px solid #34d399;outline-offset:1px}
-.account-primary{padding:12px;border-radius:10px;background:var(--color-primary);color:#fff;font-weight:600}
+.account-primary{padding:12px;border-radius:12px;background:var(--color-primary);color:#fff;font-weight:600}
 .account-primary:hover:not(:disabled){background:var(--color-primary-dark)}
 .account-link,.account-page>a{color:var(--color-primary);font-size:14px;font-weight:600;text-decoration:underline;white-space:nowrap}
 :is(.account-dialog,.account-form) [role=alert]{padding:10px 12px;border-radius:10px;background:#fff1e9;color:#a03928;font-size:14px}
