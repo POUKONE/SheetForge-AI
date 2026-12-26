@@ -3,11 +3,12 @@ from functools import lru_cache
 import logging
 import os
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 
 from backend.app.agents.provider import account
+from backend.app.services.limits import count_request
 
 log=logging.getLogger("uvicorn.error")
 bearer=HTTPBearer(auto_error=False,description="Jeton d’accès Supabase")
@@ -29,7 +30,8 @@ def current_user(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
         raise HTTPException(401,"Connecte-toi pour continuer.")
     url=os.environ.get("SUPABASE_URL","").strip().rstrip("/")
     if not url:
-        raise HTTPException(503,"Comptes non configurés. Renseigne SUPABASE_URL sur le serveur.")
+        log.warning("Comptes non configurés. Renseigne SUPABASE_URL.")
+        raise HTTPException(503,"La connexion est indisponible pour le moment. Réessaie plus tard.")
     issuer=url+"/auth/v1"
     token=credentials.credentials
     try:
@@ -50,3 +52,9 @@ def current_user(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
 async def remember_account(user=Depends(current_user)):
     """Tell the AI layer whose quota is used. Async, so the value reaches the route."""
     account.set(str(user["id"]))
+
+
+def paced(request:Request,user=Depends(current_user)):
+    """Limit the requests that read a workbook, so that one account cannot slow the others."""
+    if request.method=="POST":
+        count_request(user["id"])

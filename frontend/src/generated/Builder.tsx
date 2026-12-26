@@ -1,93 +1,161 @@
-import {useState} from "react";
-import {ArrowRight,Check,Layers,LockKeyhole} from "lucide-react";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {ArrowLeft,ArrowRight,ChartColumn,Check,ChevronDown,LayoutDashboard,LoaderCircle,LockKeyhole,Sparkles,Table2} from "lucide-react";
 import {upload} from "../services/api";
-import type {Module,Proposal} from "./model";
-import "./studio.css";
+import AppPreview from "./AppPreview";
+import {format,heading,TABS,type Module,type Proposal,type Tab} from "./model";
+import "./builder.css";
 
 type Draft=Omit<Module,"fields">&{fields:string[];enabled:boolean};
+const STEPS=["Application","Données","Vérification"];
+const CHOICES=[
+  {id:"records",name:"Fiches",text:"Chercher, trier, ajouter et modifier",Icon:Table2},
+  {id:"analytics",name:"Analyses",text:"Comparer les périodes et repérer les écarts",Icon:ChartColumn},
+  {id:"assistant",name:"Assistant",text:"Poser des questions sur les données",Icon:Sparkles},
+] as const;
+const metric=(d:Draft)=>d.agg==="count"||!d.measure?"":(d.agg==="mean"?"Moyenne · ":"Somme · ")+heading(d.measure);
+
 export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
   const [proposal,setProposal]=useState<Proposal>();
   const [draft,setDraft]=useState<Draft[]>([]);
   const [title,setTitle]=useState("");
   const [about,setAbout]=useState("");
-  const [active,setActive]=useState(0);
+  const [tabs,setTabs]=useState<Tab[]>(TABS);
+  const [step,setStep]=useState(0);
+  const [active,setActive]=useState(-1);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [approved,setApproved]=useState(false);
   const [result,setResult]=useState("");
-  async function run(create:boolean){
+  const top=useRef<HTMLDivElement>(null);
+  const started=useRef(false);
+  const prepare=useCallback(async()=>{
     setError("");setBusy(true);
     try{
-      if(!create){
-        const p=await upload<Proposal>("/api/apps/generate",file,headerRow,{},120000);
-        setTitle(p.title);setAbout(p.about);setActive(0);setApproved(false);setResult("");
-        setDraft(p.modules.map((m,i)=>({sheet:m.sheet,title:m.title||m.sheet,grain:m.grain,fields:m.fields.map(f=>f.name),
-          enabled:m.useful??i===0,measure:m.measure,group:m.group,agg:m.agg??(m.measure?"mean":"count"),editable:false})));
-        setProposal(p);
-      }else if(approved){
-        const modules=draft.filter(m=>m.enabled).map(m=>({sheet:m.sheet,title:m.title.trim(),fields:m.fields,
-          measure:m.agg==="count"?"":m.measure,group:m.group,agg:m.agg,editable:m.editable}));
-        const a=await upload<{key:string}>("/api/apps/generate",file,headerRow,
-          {blueprint:JSON.stringify({title:title.trim(),about:about.trim(),modules,approved})},120000);
-        setResult("#/app/"+a.key);
-      }
+      const p=await upload<Proposal>("/api/apps/generate",file,headerRow,{},120000);
+      setTitle(p.title);setAbout(p.about);
+      setDraft(p.modules.map((m,i)=>({sheet:m.sheet,title:m.title||heading(m.sheet),grain:m.grain,fields:m.fields.map(f=>f.name),
+        enabled:m.useful??i===0,measure:m.measure,group:m.group,agg:m.agg??(m.measure?"mean":"count"),editable:false})));
+      setProposal(p);
+    }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  },[file,headerRow]);
+  useEffect(()=>{
+    if(started.current)return;
+    started.current=true;
+    void prepare();
+  },[prepare]);
+  const chosen=draft.filter(m=>m.enabled);
+  async function create(){
+    setError("");setBusy(true);
+    try{
+      const modules=chosen.map(m=>({sheet:m.sheet,title:m.title.trim(),fields:m.fields,
+        measure:m.agg==="count"?"":m.measure,group:m.group,agg:m.agg,editable:m.editable}));
+      const a=await upload<{key:string}>("/api/apps/generate",file,headerRow,
+        {blueprint:JSON.stringify({title:title.trim(),about:about.trim(),modules,tabs,approved})},120000);
+      setResult("#/app/"+a.key);
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
-  const current=draft[active],source=proposal?.modules[active];
-  function patch(changes:Partial<Draft>){
+  function go(next:number){
+    setStep(next);
+    top.current?.scrollIntoView({block:"start"});
+  }
+  function patch(i:number,changes:Partial<Draft>){
     setApproved(false);
-    const m={...current,...changes};
+    const m={...draft[i],...changes};
     if(!m.fields.includes(m.group))m.group="";
     if(!m.fields.includes(m.measure)){m.measure="";m.agg="count"}
-    setDraft(draft.map((d,i)=>i===active?m:d));
+    setDraft(draft.map((d,j)=>i===j?m:d));
   }
-  const chosen=draft.filter(m=>m.enabled);
-  const frozen=chosen.filter(d=>d.editable&&proposal?.modules.find(m=>m.sheet===d.sheet)?.fields.some(f=>f.formula&&d.fields.includes(f.name)&&
-    (!f.rule||!d.fields.includes(f.rule.input)||!proposal.modules.find(m=>m.sheet===d.sheet)?.fields.some(a=>a.name===f.rule?.input&&!a.formula&&a.kind==="number"))));
-  const invalid=!!frozen.length||chosen.some(d=>!d.fields.length||!d.title.trim()||(d.agg!=="count"&&!d.measure));
-  const links=proposal?.links.filter(l=>chosen.some(d=>d.sheet===l.sheet&&d.fields.includes(l.key))&&chosen.some(d=>d.sheet===l.parent&&d.fields.includes(l.target)));
-  return <section className="sf6 sf-builder">
-    <div className="sf-row"><div><small><Layers size={15}/> CRÉATION D’APPLICATION</small><h2>{result?"Application créée":proposal?"Vérifie ta configuration":"Du classeur à l’application"}</h2></div>
-      {!proposal&&<button className="primary" disabled={busy} onClick={()=>run(false)}>Préparer mon application <ArrowRight size={16}/></button>}</div>
-    {!proposal&&<p>Choisis les données, les indicateurs et les droits de modification avant la création.</p>}
-    {error&&<p role="alert">{error}</p>}
-    {busy&&<p role="status">Je prépare ton application…</p>}
-    {result?<><p>Application enregistrée dans ton compte. Retrouve-la à tout moment dans « Mes applications ».</p>
-      <a className="primary" href={result} target="_blank" rel="noopener noreferrer">Ouvrir {title} <ArrowRight size={16}/></a></>:
-    proposal&&source&&current&&<fieldset disabled={busy}>
-      <label>Nom de l’application<input maxLength={120} value={title} onChange={e=>{setTitle(e.target.value);setApproved(false)}}/></label>
-      {proposal.about&&<label>À quoi elle sert<textarea rows={4} maxLength={700} value={about} onChange={e=>{setAbout(e.target.value);setApproved(false)}}/></label>}
-      <div className="sf-tabs">{draft.map((m,i)=><button key={m.sheet} aria-pressed={i===active} onClick={()=>setActive(i)}>{m.enabled&&<Check size={14}/>}{m.sheet}</button>)}</div>
-      <label className="inline"><input type="checkbox" checked={current.enabled} onChange={e=>patch({enabled:e.target.checked})}/>Inclure cette feuille · {source.rows} lignes</label>
-      {source.role&&<p>{source.role}</p>}
-      <p>{current.grain}</p>
-      {current.enabled&&<>
-      <label>Nom du module<input maxLength={72} value={current.title} onChange={e=>patch({title:e.target.value})}/></label>
-      <h3>Champs à conserver</h3>
-      <div className="sf-choices">{source.fields.map(f=><label key={f.name} className="inline" title={f.meaning||undefined}><input type="checkbox" checked={current.fields.includes(f.name)}
-        onChange={e=>patch({fields:source.fields.filter(x=>x.name===f.name?e.target.checked:current.fields.includes(x.name)).map(x=>x.name)})}/>
-        {f.name} {f.key&&<LockKeyhole size={13}/>} {f.formula&&(f.rule?" · règle":" · figé")}</label>)}</div>
-      <div className="sf-options">
-        <label>Indicateur à valider<select value={current.agg} onChange={e=>patch({agg:e.target.value as Module["agg"]})}>
-          <option value="count">Nombre de lignes</option><option value="sum">Somme</option><option value="mean">Moyenne</option></select></label>
-        {current.agg!=="count"&&<label>Mesure<select value={current.measure} onChange={e=>patch({measure:e.target.value})}>
-          <option value="">Choisir…</option>{source.fields.filter(f=>f.role==="mesure"&&current.fields.includes(f.name)).map(f=><option key={f.name}>{f.name}</option>)}</select></label>}
-        <label>Graphique par<select value={current.group} onChange={e=>patch({group:e.target.value})}><option value="">Sans graphique</option>
-          {source.fields.filter(f=>current.fields.includes(f.name)&&f.distinct<=100).map(f=><option key={f.name}>{f.name}</option>)}</select></label>
+
+  if(result)return <div className="ui-card bd-ok"><Check/><h2>« {title.trim()} » est prête</h2>
+    <p className="ui-soft">Elle est enregistrée dans ton compte. Retrouve-la à tout moment dans « Mes applications ».</p>
+    <a className="ui-btn primary" href={result} target="_blank" rel="noopener noreferrer">Ouvrir l’application <ArrowRight size={17}/></a>
+    <button className="ui-btn plain" onClick={()=>{setResult("");setApproved(false);setStep(0)}}>Créer une autre version</button></div>;
+  if(!proposal)return <div className="ui-card bd-ok" role={busy?"status":undefined}>
+    {busy?<><LoaderCircle className="animate-spin"/><h2>Je prépare une proposition</h2><p className="ui-soft">Je lis tes feuilles pour choisir les modules, les champs et les indicateurs utiles. Tu pourras tout modifier.</p></>:
+    <><p role="alert" className="ui-alert">{error}</p><button className="ui-btn primary" onClick={()=>void prepare()}>Réessayer</button></>}</div>;
+
+  const sourceOf=(d:Draft)=>proposal.modules.find(m=>m.sheet===d.sheet)!;
+  // A rule can be recalculated only when its input is kept, numeric and not itself a formula.
+  const live=(d:Draft,rule:Module["fields"][number]["rule"])=>!!rule&&d.fields.includes(rule.input)&&sourceOf(d).fields.some(a=>a.name===rule.input&&!a.formula&&a.kind==="number");
+  const frozen=chosen.filter(d=>d.editable&&sourceOf(d).fields.some(f=>f.formula&&d.fields.includes(f.name)&&!live(d,f.rule)));
+  const kept=(sheet:string,field:string)=>chosen.some(d=>d.sheet===sheet&&d.fields.includes(field));
+  const links=proposal.links.filter(l=>kept(l.sheet,l.key)&&kept(l.parent,l.target));
+  const unnamed=proposal.links.filter(l=>l.name&&kept(l.sheet,l.key)&&!(kept(l.parent,l.target)&&kept(l.parent,l.name)));
+  // What still blocks each step, told next to the button.
+  const blocks=[!title.trim()?"Donne un nom à l’application.":"",
+    !chosen.length?"Choisis au moins une feuille.":chosen.length>10?"Garde dix feuilles au maximum.":
+    chosen.some(d=>!d.title.trim())?"Donne un nom à chaque module.":chosen.some(d=>!d.fields.length)?"Garde au moins un champ par module.":
+    chosen.some(d=>d.agg!=="count"&&!d.measure)?"Choisis la mesure de chaque indicateur.":
+    frozen.length?"Calculs figés dans "+frozen.map(d=>d.title).join(", ")+". Retire ces champs ou désactive les modifications.":"",
+    approved?"":"Coche la confirmation pour créer l’application."];
+  const reachable=blocks.findIndex(Boolean);
+  const locked=(i:number)=>reachable>=0&&i>reachable;
+  return <div className="bd" ref={top} style={{scrollMarginTop:90}}>
+    <fieldset disabled={busy} className="ui-card">
+      <nav className="bd-steps" aria-label="Étapes de création">{STEPS.map((name,i)=><button key={name} type="button" disabled={locked(i)} aria-current={i===step?"step":undefined} className={i<step?"done":""} onClick={()=>go(i)}>{i+1}. {name}</button>)}</nav>
+      {step===0&&<div className="ui-stack">
+        <label className="ui-field">Nom de l’application<input className="ui-input" maxLength={120} value={title} onChange={e=>{setTitle(e.target.value);setApproved(false)}}/></label>
+        <label className="ui-field">À quoi elle sert<textarea className="ui-input" rows={3} maxLength={700} placeholder="Quelques mots affichés sur la page d’accueil" value={about} onChange={e=>{setAbout(e.target.value);setApproved(false)}}/></label>
+        <h3>Onglets</h3>
+        <div className="bd-tabs">
+          <div className="bd-tab always"><LayoutDashboard size={19}/><b>Accueil</b><span className="ui-soft">Inclus</span><small>Indicateurs, graphiques et dernières fiches</small></div>
+          {CHOICES.map(({id,name,text,Icon})=><label key={id} className="bd-tab"><Icon size={19}/><b>{name}</b>
+            <input type="checkbox" checked={tabs.includes(id)} onChange={e=>{setApproved(false);setTabs(TABS.filter(t=>t===id?e.target.checked:tabs.includes(t)))}}/><small>{text}</small></label>)}
+        </div>
+        <p className="ui-soft">Tu pourras changer le nom et les onglets plus tard, dans les réglages de l’application.</p>
+      </div>}
+      {step===1&&<div className="ui-stack">
+        <p className="ui-soft">Coche les feuilles à garder. Chacune devient un module. Ouvre-la pour régler ses champs et son indicateur.</p>
+        {draft.map((d,i)=>{
+          const source=sourceOf(d),opened=active===i;
+          const formulas=source.fields.filter(f=>f.formula&&d.fields.includes(f.name));
+          return <section key={d.sheet} className={"bd-mod"+(d.enabled?" on":"")}>
+            <header><input type="checkbox" aria-label={"Garder la feuille "+d.sheet} checked={d.enabled} onChange={e=>patch(i,{enabled:e.target.checked})}/>
+              <button type="button" aria-expanded={opened} onClick={()=>setActive(opened?-1:i)}><span className="min-w-0"><b>{d.title||d.sheet}</b>
+                <span className="ui-soft">{format(source.rows)} lignes · {d.fields.length} champs{d.enabled&&metric(d)?" · "+metric(d):""}</span></span><ChevronDown size={18}/></button></header>
+            {opened&&<div className="ui-stack">
+              {(source.role||d.grain)&&<p className="ui-soft">{source.role||d.grain}</p>}
+              <label className="ui-field">Nom du module<input className="ui-input" maxLength={72} value={d.title} onChange={e=>patch(i,{title:e.target.value})}/></label>
+              <div className="ui-row between"><h3>Champs · {d.fields.length} sur {source.fields.length}</h3>
+                <button type="button" className="ui-btn plain" onClick={()=>patch(i,{fields:source.fields.map(f=>f.name)})}>Tout garder</button></div>
+              <div className="bd-chips">{source.fields.map(f=><label key={f.name} title={f.meaning||f.name}><input type="checkbox" checked={d.fields.includes(f.name)}
+                onChange={e=>patch(i,{fields:source.fields.filter(x=>x.name===f.name?e.target.checked:d.fields.includes(x.name)).map(x=>x.name)})}/>
+                {heading(f.name)}{f.key&&<LockKeyhole size={13} aria-label="clé"/>}{f.formula&&(live(d,f.rule)?" · règle":" · figé")}</label>)}</div>
+              <div className="bd-opts">
+                <label className="ui-field">Indicateur principal<select className="ui-input" value={d.agg} onChange={e=>patch(i,{agg:e.target.value as Module["agg"]})}>
+                  <option value="count">Nombre de fiches</option><option value="sum">Somme</option><option value="mean">Moyenne</option></select></label>
+                {d.agg!=="count"&&<label className="ui-field">Mesure<select className="ui-input" value={d.measure} onChange={e=>patch(i,{measure:e.target.value})}>
+                  <option value="">Choisir…</option>{source.fields.filter(f=>f.role==="mesure"&&d.fields.includes(f.name)).map(f=><option key={f.name} value={f.name}>{heading(f.name)}</option>)}</select></label>}
+                <label className="ui-field">Regrouper par<select className="ui-input" value={d.group} onChange={e=>patch(i,{group:e.target.value})}><option value="">Sans regroupement</option>
+                  {source.fields.filter(f=>d.fields.includes(f.name)&&f.distinct<=100).map(f=><option key={f.name} value={f.name}>{heading(f.name)}</option>)}</select></label>
+              </div>
+              <label className="ui-check"><input type="checkbox" checked={d.editable} onChange={e=>patch(i,{editable:e.target.checked})}/><span><b>Autoriser les modifications</b><br/><span className="ui-soft">Ajouter, modifier et supprimer des fiches dans l’application</span></span></label>
+              {formulas.map(f=><p className="ui-soft" key={f.name}>{heading(f.name)} · {live(d,f.rule)?
+                "Règle recalculée sur "+f.rule!.input+" "+f.rule!.operator+" "+f.rule!.current_threshold:"Valeurs figées, lecture seule requise"}{f.replacements>0&&" · "+f.replacements+" valeurs de remplacement ignorées"}</p>)}
+              {!!source.unresolved&&<p className="ui-soft">{source.unresolved} formules non résolues dans cette feuille. Les résultats indisponibles seront vides.</p>}
+            </div>}
+          </section>})}
+      </div>}
+      {step===2&&<div className="ui-stack">
+        <div><h2>{title}</h2>{about&&<p className="ui-soft">{about}</p>}</div>
+        <p>Onglets · {["Accueil",...CHOICES.filter(c=>tabs.includes(c.id)).map(c=>c.name),"Réglages"].join(", ")}</p>
+        <div className="bd-sum">{chosen.map(d=><div key={d.sheet}><div className="ui-row between"><b>{d.title}</b><span className={"ui-badge"+(d.editable?"":" warm")}>{d.editable?"Modifiable":"Lecture seule"}</span></div>
+          <p className="ui-soft">{metric(d)||"Nombre de fiches"}{d.group&&" par "+heading(d.group)} · {d.fields.map(f=>heading(f)).join(", ")}</p></div>)}</div>
+        {!!links.length&&<details className="ui-soft"><summary>{links.length} lien(s) conservé(s) entre les modules</summary>{links.map(l=><p key={l.label}>{l.label}</p>)}</details>}
+        {unnamed.map(l=><p className="ui-soft" key={l.label}>{l.sheet} affichera les codes de {l.key}. Pour voir les noms à la place, garde aussi {l.target} et {l.name} dans la feuille {l.parent}.</p>)}
+        <p className="ui-soft">Ton fichier Excel reste intact. Seul ton compte pourra ouvrir l’application.</p>
+        <label className="ui-check"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>J’ai vérifié les champs, les indicateurs, les règles et les accès.</label>
+      </div>}
+      {error&&<p role="alert" className="ui-alert" style={{marginTop:16}}>{error}</p>}
+      {blocks[step]&&<p className="ui-soft" role="status" style={{marginTop:16}}>{blocks[step]}</p>}
+      <div className="bd-foot">
+        {step>0?<button type="button" className="ui-btn" onClick={()=>go(step-1)}><ArrowLeft size={17}/> Retour</button>:<span/>}
+        {step<2?<button type="button" className="ui-btn primary" disabled={!!blocks[step]} onClick={()=>go(step+1)}>Continuer <ArrowRight size={17}/></button>:
+          <button type="button" className="ui-btn primary" disabled={blocks.some(Boolean)||busy} onClick={()=>void create()}>{busy?<><LoaderCircle size={17} className="animate-spin"/> Création…</>:"Créer l’application"}</button>}
       </div>
-      <label className="inline"><input type="checkbox" checked={current.editable} onChange={e=>patch({editable:e.target.checked})}/>Autoriser la création, la modification et la suppression de fiches</label>
-      {source.fields.filter(f=>f.formula&&current.fields.includes(f.name)).map(f=><p key={f.name}>{f.name} · {f.rule&&current.fields.includes(f.rule.input)&&!source.fields.find(x=>x.name===f.rule?.input)?.formula?
-        "Règle recalculée sur "+f.rule.input+" "+f.rule.operator+" "+f.rule.current_threshold:"Valeurs figées, lecture seule requise"}{f.replacements>0&&" · "+f.replacements+" valeurs de remplacement ignorées"}</p>)}
-      {!!source.unresolved&&<p>{source.unresolved} formules non résolues dans cette feuille. Les résultats indisponibles seront vides.</p>}
-      </>}
-      <hr/><h3>{chosen.length} module(s) retenu(s)</h3>
-      {chosen.map(d=><p key={d.sheet}>{d.title} · {d.fields.length} champs · {d.agg==="count"?"Nombre de fiches":(d.agg==="mean"?"Moyenne de ":"Somme de ")+d.measure} · {d.editable?"modifiable":"lecture seule"}</p>)}
-      {links?.map(l=><p key={l.label}>{l.label}</p>)}
-      {!!frozen.length&&<p role="alert">Calculs figés dans {frozen.map(d=>d.sheet).join(", ")}. Retire ces champs ou désactive les modifications pour ces modules.</p>}
-      <p>Seuls les liens entre les champs inclus seront conservés. Le fichier Excel reste intact. Seul ton compte pourra ouvrir l’application.</p>
-      <label className="inline"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>J’ai vérifié les champs, les indicateurs, les règles et les accès.</label>
-      <div className="sf-row"><button onClick={()=>setProposal(undefined)}>Fermer</button>
-      <button className="primary" onClick={()=>run(true)} disabled={!approved||!title.trim()||!chosen.length||invalid}>Créer l’application <ArrowRight size={16}/></button></div>
-    </fieldset>}
-  </section>;
+    </fieldset>
+    <aside><h3>Aperçu</h3>
+      <AppPreview title={title} tabs={tabs} modules={chosen.map(d=>({title:d.title,count:d.title,metric:metric(d),editable:d.editable}))}/>
+      <p className="ui-soft">Les vrais chiffres apparaîtront une fois l’application créée.</p></aside>
+  </div>;
 }

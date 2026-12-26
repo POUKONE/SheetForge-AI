@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 
 from ..agents.context_model import Local, Strict
-from ..agents.provider import AIRefusal, hosted
+from ..agents.provider import AIRefusal, UNAVAILABLE, hosted
 from .context65 import enrich
 from .dialogue import norm, number
 from .dashboard import YEAR_OF, month_key, year_key
@@ -171,9 +171,9 @@ def explain_checked(answer,hybrid):
             code=ai.diagnostic.get("status")
             answer["ai_notice"]={
                 "timeout":f"{ai.name} n’a pas répondu dans le délai de lecture de {ai.diagnostic.get('timeout_s')} s.",
-                "connection_error":"Connexion à "+("Ollama" if ai.name=="Qwen" else ai.name)+" impossible.",
-                "http_error":"Ollama a renvoyé HTTP "+str(ai.diagnostic.get("http_status"))+".",
-                "config":"Vérifie le modèle et l’adresse locale d’Ollama.",
+                "connection_error":f"Connexion à {ai.name} impossible.",
+                "http_error":f"{ai.name} est indisponible pour le moment.",
+                "config":UNAVAILABLE,
                 "token_limit":f"La réponse de {ai.name} est tronquée."
             }.get(code,f"Réponse de {ai.name} non vérifiable.")
             answer["ai_notice"]=ai.diagnostic.get("message") or answer["ai_notice"]

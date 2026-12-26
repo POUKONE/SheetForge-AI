@@ -6,13 +6,18 @@ import pytest
 
 # Whatever .env says, tests never reach a hosted model.
 os.environ["SHEETFORGE_AI"]="qwen"
+# Tests send many requests with one account. Those about limits set their own values.
+os.environ.update(SHEETFORGE_REQUESTS_PER_MINUTE="100000",SHEETFORGE_IMPORTS_DAILY_LIMIT="100000",SHEETFORGE_APPS_LIMIT="20")
 
 from backend.app.api.auth import current_user
 from backend.app.main import app
 
 
 @pytest.fixture(autouse=True)
-def signed_in():
+def signed_in(tmp_path,monkeypatch):
+    # Never the real accounts and apps of this computer.
+    monkeypatch.setenv("SHEETFORGE_OWNERS_DB",str(tmp_path/"owners.sqlite3"))
+    monkeypatch.setenv("SHEETFORGE_APPS_DIR",str(tmp_path/"apps"))
     app.dependency_overrides[current_user]=lambda:{"id":0,"email":"test@exemple.fr"}
     yield
     app.dependency_overrides.pop(current_user,None)

@@ -199,6 +199,11 @@ _lock=threading.Lock()
 _lanes=[threading.Lock() for _ in range(8)]
 
 
+def forget():
+    with _lock:
+        _cache.clear()
+
+
 def discover(filename,raw,header,use_ai=False):
     key=(hashlib.sha256(raw).digest(),header)
     with _lock:

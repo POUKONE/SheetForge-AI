@@ -18,13 +18,13 @@ def validate_excel_file(
 ) -> None:
 
     if not filename.lower().endswith(".xlsx"):
-        raise ValueError("Only .xlsx files are supported.")
+        raise ValueError("Seuls les fichiers .xlsx sont acceptés.")
 
     if not content:
-        raise ValueError("The uploaded file is empty.")
+        raise ValueError("Le fichier est vide.")
 
     if len(content) > MAX_FILE_SIZE:
-        raise ValueError("File size exceeds 5 MB.")
+        raise ValueError("Le fichier dépasse 5 Mo.")
 
     try:
         with ZipFile(BytesIO(content)) as archive:
@@ -35,15 +35,15 @@ def validate_excel_file(
 
             if total_size > MAX_UNCOMPRESSED_SIZE:
                 raise ValueError(
-                    "The decompressed workbook is too large."
+                    "Le classeur est trop volumineux une fois décompressé."
                 )
 
             if "xl/workbook.xml" not in archive.namelist():
-                raise ValueError("Invalid Excel workbook.")
+                raise ValueError("Ce fichier n’est pas un classeur Excel valide.")
 
     except BadZipFile as exc:
         raise ValueError(
-            "The Excel file is corrupted or invalid."
+            "Le fichier Excel est endommagé ou invalide."
         ) from exc
 
 
@@ -78,7 +78,7 @@ def read_excel_file(filename: str, content: bytes, *, on_formula=None, header_ro
     total = 0
     try:
         if len(workbook.worksheets) > MAX_SHEETS:
-            raise ValueError("Too many worksheets.")
+            raise ValueError(f"Le classeur dépasse {MAX_SHEETS} feuilles.")
         for sheet in workbook.worksheets:
             sheet.reset_dimensions()
             rows, numbers = [], []
@@ -128,7 +128,7 @@ def read_excel_file(filename: str, content: bytes, *, on_formula=None, header_ro
             frame.attrs.update(excel_rows=tuple(numbers), header_row=header_line, header_edits=edits)
             sheets[sheet.title] = frame
         if not sheets:
-            raise ValueError("No readable worksheets found.")
+            raise ValueError("Aucune feuille lisible dans ce classeur.")
         return sheets
     finally:
         workbook.close()

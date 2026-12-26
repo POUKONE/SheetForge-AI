@@ -171,7 +171,7 @@ def plan_question(message, columns, previous=None, frame=None, sheets=None, shee
     except (ValidationError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, "Je ne peux pas vérifier ce calcul. Précise la mesure, les groupes et les filtres à utiliser.") from exc
     except requests.RequestException as exc:
-        reason = str(exc) if isinstance(exc, AIRefusal) else ("Gemini" if hosted() else "Ollama") + " indisponible. Les calculs rapides restent accessibles."
+        reason = str(exc) if isinstance(exc, AIRefusal) else ("Gemini" if hosted() else "Qwen") + " est indisponible pour le moment. Les calculs directs restent disponibles."
         raise HTTPException(503, reason) from exc
 
 

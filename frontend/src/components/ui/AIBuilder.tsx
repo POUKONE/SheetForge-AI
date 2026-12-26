@@ -79,7 +79,7 @@ function AIBuilder({
           />
 
           <h2 className="text-2xl font-bold text-heading">
-            AI Builder
+            Assistant de règles
           </h2>
 
         </div>
@@ -169,7 +169,7 @@ function AIBuilder({
               className="animate-spin text-primary"
             />
 
-            Analyzing your request...
+            Analyse de ta demande…
           </div>
 
         )}
@@ -212,8 +212,8 @@ function AIBuilder({
             value={input}
             maxLength={2000}
             disabled={loading}
-            aria-label="Message to AI Builder"
-            placeholder="Ask for a change..."
+            aria-label="Message à l’assistant de règles"
+            placeholder="Demande un changement de seuil…"
             onChange={(event) =>
               setInput(event.target.value)
             }
@@ -233,7 +233,7 @@ function AIBuilder({
 
           <button
             type="button"
-            aria-label="Send message"
+            aria-label="Envoyer le message"
             disabled={!input.trim() || loading}
             onClick={handleSend}
             className="

@@ -13,12 +13,11 @@ function letter(n:number):string {
   return (n>26 ? letter(Math.floor((n-1)/26)) : "")+String.fromCharCode(65+(n-1)%26);
 }
 
-export default function PreparePage({onBack,...original}:Session & {onBack:()=>void}) {
+export default function PreparePage({onBack,review,setReview,...original}:Session & {onBack:()=>void;review:boolean;setReview:(open:boolean)=>void}) {
   const [history,setHistory]=useState<Session[]>([]);
   const current=history.at(-1)??original;
   const {file,headerRow,analysis}=current;
   const [truncated,setTruncated]=useState(false);
-  const [review,setReview]=useState(false);
   const [sheet,setSheet]=useState(analysis.data_profile.sheets[0]?.sheet_name??"");
   const [page,setPage]=useState(0);
   const [grid,setGrid]=useState<Grid>();
@@ -66,12 +65,12 @@ export default function PreparePage({onBack,...original}:Session & {onBack:()=>v
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   }
   if(review)return <ReviewPage {...current} onBack={()=>setReview(false)}/>;
-  return <main className="prep">
+  return <main className="ui prep">
     <div className="pbar"><div><small>PRÉPARATION FACULTATIVE</small>
       <h1>{file.name}</h1><p>{history.length?"Copie de travail":"Fichier original"} · L’original reste intact.</p></div>
       <button disabled={busy} onClick={onBack}>Changer de fichier</button>
       <button disabled={busy} onClick={download}>Télécharger</button>
-      <button className="primary" disabled={busy||!!preview?.candidate} onClick={()=>setReview(true)}>Continuer vers l’analyse →</button>
+      <button className="primary" disabled={busy||!!preview?.candidate} onClick={()=>setReview(true)}>Continuer vers la création →</button>
     </div>
     <Discovery file={file} headerRow={headerRow}/>
     <fieldset disabled={busy} aria-busy={busy}>

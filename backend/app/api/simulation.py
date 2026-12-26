@@ -40,44 +40,44 @@ def _locate(sheets: dict, source: str):
     name = name.strip()
     cell = cell.strip().upper()
     if not separator or not re.fullmatch(r"\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6}", cell):
-        raise ValueError("Invalid rule source. Example: Produits!E2.")
+        raise ValueError("Cellule de règle invalide. Exemple : Produits!E2.")
 
     if name.startswith("'") and name.endswith("'"):
         name = name[1:-1].replace("''", "'")
     matches = [key for key in sheets if key.casefold() == name.casefold()]
     if len(matches) != 1:
         available = ", ".join(sheets)
-        raise ValueError(f"Unknown worksheet '{name}'. Available sheets: {available}.")
+        raise ValueError(f"Feuille « {name} » introuvable. Feuilles disponibles : {available}.")
 
     name = matches[0]
     frame = sheets[name]
     row, col = coordinate_to_tuple(cell.replace("$", ""))
     lines = frame.attrs.get("excel_rows", range(2, len(frame) + 2))
     if not (row in lines and 1 <= col <= len(frame.columns)):
-        raise ValueError("Choose a formula cell inside the worksheet data.")
+        raise ValueError("Choisis une cellule de formule située dans les données de la feuille.")
     return name, frame, row, col
 
 def _read_rule(formula, row: int, target: int, width: int) -> dict:
     """Normalize rules so copies on different rows can be compared."""
     if not isinstance(formula, str):
-        raise ValueError("Missing formula.")
+        raise ValueError("Formule absente.")
     rule = parse_conditional_formula(formula)
     if not rule or rule["operator"] not in SUPPORTED_OPERATORS:
-        raise ValueError("Expected a simple IF or SI formula with a numeric threshold.")
+        raise ValueError("Il faut une formule IF ou SI simple avec un seuil numérique.")
     if not _is_number(rule["threshold"]):
-        raise ValueError("Invalid formula threshold.")
+        raise ValueError("Le seuil de la formule est invalide.")
     if rule["true_value"] == rule["false_value"]:
-        raise ValueError("Both formula outcomes are identical.")
+        raise ValueError("Les deux résultats de la formule sont identiques.")
 
     ref = rule["reference"].upper().replace("$", "")
     try:
         source_row, source_col = coordinate_to_tuple(ref)
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise ValueError("Invalid formula reference.") from exc
+        raise ValueError("La référence de la formule est invalide.") from exc
     if source_row != row or not 1 <= source_col <= width:
-        raise ValueError("The formula must reference a column on the same row.")
+        raise ValueError("La formule doit utiliser une colonne de la même ligne.")
     if source_col == target:
-        raise ValueError("Self-referencing formula.")
+        raise ValueError("La formule fait référence à elle-même.")
 
     return {
         "source_index": source_col,
@@ -90,7 +90,7 @@ def _read_rule(formula, row: int, target: int, width: int) -> dict:
 def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) -> dict:
     """Compare two thresholds without writing to the workbook or calling an AI."""
     if not _is_number(proposed_threshold):
-        raise ValueError("The proposed threshold must be a finite number.")
+        raise ValueError("Le seuil proposé doit être un nombre fini.")
 
     name, frame, row, target = _locate(sheets, rule_source)
     width = len(frame.columns)
@@ -112,12 +112,12 @@ def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) ->
         try:
             candidate = _read_rule(values[target - 1], line, target, width)
             if candidate != rule:
-                raise ValueError("Different business rule.")
+                raise ValueError("Règle différente sur cette ligne.")
             value = values[source - 1]
             if pd.isna(value):
-                raise ValueError("Missing source value.")
+                raise ValueError("Valeur absente.")
             if not _is_number(value):
-                raise ValueError("Expected a numeric source value.")
+                raise ValueError("La valeur n’est pas un nombre.")
         except ValueError as exc:
             skipped.append({"row": line, "reason": str(exc)})
             continue
@@ -139,7 +139,7 @@ def simulate(sheets: dict, rule_source: str, proposed_threshold: int | float) ->
     total = len(frame)
     processed = total - len(skipped)
     if not processed:
-        raise ValueError("No compatible rows available for simulation.")
+        raise ValueError("Aucune ligne compatible avec cette simulation.")
 
     # For equality tests, rows can change in both directions at once.
     delta = after - before
@@ -191,18 +191,18 @@ def simulate_business_rule(
 ):
     """Preview a rule change. The original workbook remains unchanged."""
     if not math.isfinite(proposed_threshold):
-        raise HTTPException(422, "Invalid numerical threshold.")
+        raise HTTPException(422, "Le seuil doit être un nombre valide.")
 
     content = file.file.read(MAX_FILE_SIZE + 1)
     if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(413, "File size exceeds 5 MB.")
+        raise HTTPException(413, "Le fichier dépasse 5 Mo.")
 
     try:
         sheets = read_excel_file(file.filename or "", content, header_row=header_row)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (BadZipFile, ParseError, InvalidFileException, KeyError, IndexError, EOFError) as exc:
-        raise HTTPException(400, "Invalid or corrupted Excel workbook.") from exc
+        raise HTTPException(400, "Le fichier Excel est endommagé ou invalide.") from exc
 
     try:
         return simulate(sheets, rule_source, proposed_threshold)

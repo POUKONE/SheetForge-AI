@@ -24,17 +24,17 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
     setError("");
 
     if (!selectedFile.name.toLowerCase().endsWith(".xlsx")) {
-      setError("Only Excel files (.xlsx) are supported.");
+      setError("Seuls les fichiers Excel (.xlsx) sont acceptés.");
       return;
     }
 
     if (selectedFile.size > MAX_FILE_SIZE) {
-      setError("File size must not exceed 5 MB.");
+      setError("Le fichier ne doit pas dépasser 5 Mo.");
       return;
     }
 
     if (selectedFile.size === 0) {
-      setError("This file is empty.");
+      setError("Ce fichier est vide.");
       return;
     }
 
@@ -80,7 +80,7 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
     const files = event.dataTransfer.files;
 
     if (files.length !== 1) {
-      setError("Please upload one file at a time.");
+      setError("Dépose un seul fichier à la fois.");
       return;
     }
 
@@ -108,10 +108,10 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={`
-          flex min-h-[260px] w-full flex-col
+          flex min-h-[220px] w-full flex-col
           items-center justify-center
           rounded-2xl border-2 border-dashed
-          p-8 text-center transition-all duration-300
+          p-6 text-center transition-all duration-300
           ${
             isDragging
               ? "border-primary bg-primary-light"
@@ -122,31 +122,31 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
         {!file ? (
           <>
             <Upload
-              size={46}
+              size={36}
               strokeWidth={2}
-              className="mb-4 text-primary"
+              className="mb-3 text-primary"
             />
 
-            <h2 className="text-xl font-bold text-heading md:text-2xl">
-              Drop your Excel file here
+            <h2 className="text-xl font-bold text-heading">
+              Dépose ton fichier Excel ici
             </h2>
 
-            <p className="mt-2 text-base text-muted">
-              .xlsx · Up to 5 MB
+            <p className="mt-1 text-sm text-muted">
+              .xlsx · 5 Mo maximum
             </p>
 
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
               className="
-                mt-6 rounded-xl bg-primary
-                px-12 py-3.5 text-lg font-semibold
+                mt-5 rounded-xl bg-primary
+                px-8 py-3 text-base font-semibold
                 text-white transition-all duration-200
                 hover:bg-primary-dark
                 active:scale-95
               "
             >
-              Choose file
+              Choisir un fichier
             </button>
           </>
         ) : (
@@ -161,7 +161,7 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
             </h3>
 
             <p className="mt-2 text-muted">
-              {(file.size / 1_000_000).toFixed(2)} MB
+              {(file.size / 1_000_000).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Mo
             </p>
 
             <button
@@ -174,7 +174,7 @@ function FileUpload({ onFileSelect }: FileUploadProps) {
               "
             >
               <X size={18} />
-              Remove file
+              Retirer le fichier
             </button>
           </>
         )}

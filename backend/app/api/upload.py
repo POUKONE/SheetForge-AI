@@ -2,7 +2,7 @@ from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
 from fastapi import (
-    APIRouter, Form,
+    APIRouter, Depends, Form,
     UploadFile,
     File,
     HTTPException,
@@ -14,6 +14,8 @@ from backend.app.schemas.workbook import (
     WorkbookAnalysisResponse,
 )
 
+from backend.app.api.auth import current_user
+from backend.app.services.limits import count_import
 from backend.app.services.excel_reader import (
     MAX_FILE_SIZE,
 )
@@ -36,6 +38,7 @@ router = APIRouter(
 def analyze_excel(
     file: UploadFile = File(...),
     header_row: int | None = Form(None, ge=0, description="Blank: first nonempty row. 0: no headers. Otherwise Excel row number, all sheets."),
+    user=Depends(current_user),
 ):
     """
     Upload and analyze an Excel workbook.
@@ -49,7 +52,7 @@ def analyze_excel(
     if not filename.lower().endswith(".xlsx"):
         raise HTTPException(
             status_code=400,
-            detail="Only .xlsx files are supported.",
+            detail="Seuls les fichiers .xlsx sont acceptés.",
         )
 
     content = file.file.read(MAX_FILE_SIZE + 1)
@@ -57,15 +60,16 @@ def analyze_excel(
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail="File size exceeds 5 MB.",
+            detail="Le fichier dépasse 5 Mo.",
         )
 
     if not content:
         raise HTTPException(
             status_code=400,
-            detail="The uploaded file is empty.",
+            detail="Le fichier est vide.",
         )
 
+    count_import(user["id"])
     try:
         return analyze_workbook(
             filename=filename,
@@ -87,7 +91,7 @@ def analyze_excel(
     ) as error:
         raise HTTPException(
             status_code=422,
-            detail="Invalid or corrupted Excel workbook.",
+            detail="Le fichier Excel est endommagé ou invalide.",
         ) from error
 
 from .preparation import router as preparation_router

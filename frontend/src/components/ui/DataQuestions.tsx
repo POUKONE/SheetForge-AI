@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, RotateCcw, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowDown, ArrowUp, Check, Copy, CornerDownRight, Menu, MessageSquare, Pencil, RotateCcw, Square, SquarePen } from "lucide-react";
 import type { SheetProfile } from "../../types/workbook";
 import { upload } from "../../services/api";
 import { inspect, type Business } from "../../services/discovery";
-import { aiLabel, privacyNotice, useAI } from "../../hooks/useAI";
+import { aiLabel, modelLabel, privacyNotice, useAI } from "../../hooks/useAI";
+import { Bars } from "../../generated/charts";
+import "./chat.css";
 
 type Answer = {
   text?: string;
@@ -13,7 +15,7 @@ type Answer = {
   ai_notice?: string;
   reading_origin?: string;
 
-  study?: {plan:Record<string,unknown>;months:string[]};
+  study?: {plan:{measure?:string;group?:string;where?:Record<string,string>};months:string[]|null};
   requires_human_review?: boolean;
   overview?: string[];
   focus?: {sheet:string; row:number};
@@ -35,254 +37,307 @@ type Answer = {
     order: string; filter_column: string | null; comparison: string | null; value: string | number | null};
   rows: {group: string | number | null; result: number | null; rows: number; missing: number}[];
 };
-type Props = {file: File; sheets: SheetProfile[]; headerRow?: number};
-type Turn = {question: string; answer?: Answer; error?: string};
+/** While `waiting` is set, the workbook is being refreshed and nothing can be sent. */
+type Props = {file: File; sheets: SheetProfile[]; headerRow?: number; waiting?: string};
+/** `file` is the workbook the answer was computed on: a follow-up only makes sense on the same one. */
+type Turn = {question: string; file: File; answer?: Answer; error?: string};
+type Talk = {id: number; turns: Turn[]};
 const numbers = new Intl.NumberFormat("fr-FR", {maximumSignificantDigits: 12});
 const fmt = (n: number | null) => n === null ? "indisponible" : numbers.format(n);
 
+function Table({data: {plan, rows, groups}}: {data: Answer}) {
+  return <>
+    <div className="ui-table" style={{maxHeight: 280}}>
+      <table>
+        <thead><tr><th>{plan.group_by}</th><th className="num">Résultat</th><th className="num">Lignes</th><th className="num">Valeurs absentes</th></tr></thead>
+        <tbody>{rows.map((r,i) => <tr key={i}>
+          <td>{r.group ?? "(vide)"}</td><td className="num">{fmt(r.result)}</td><td className="num">{r.rows}</td><td className="num">{r.missing}</td></tr>)}</tbody>
+      </table>
+    </div>
+    {rows.length < groups && <p>{rows.length} groupes affichés sur {groups}.</p>}
+  </>;
+}
+
+function Chart({rows}: Answer) {
+  return <Bars items={rows.slice(0,12).map(r => ({name: String(r.group ?? "(vide)"), value: r.result, note: r.rows + " lignes"}))}/>;
+}
+
 /** The written answer first, then the verified figures it relies on. */
 function Reply({data}: {data: Answer}) {
-  const grouped = !data.overview && data.plan.group_by;
   return <>
-    <div className="space-y-3 leading-relaxed">{data.text!.split(/\n+/).map((p,i) => <p key={i}>{p}</p>)}</div>
+    {data.text!.split(/\n+/).map((p,i) => <p key={i}>{p}</p>)}
     {data.kind !== "talk" && <>
-      {grouped && <Groups data={data}/>}
-      {!data.overview && !grouped && <p className="mt-3 text-sm text-muted">{data.label} · <strong className="text-primary">{fmt(data.rows[0].result)}</strong></p>}
-      <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer">Voir les chiffres vérifiés et le calcul</summary>
-        <div className="mt-2"><ResponseBubble data={data}/></div></details>
+      {!data.overview && data.plan.group_by && data.rows.length > 1 && <Chart {...data}/>}
+      <details><summary>Voir les chiffres vérifiés et le calcul</summary><Result data={data} detail/></details>
     </>}
   </>;
 }
 
-function Groups({data: {plan, rows, groups}}: {data: Answer}) {
-  return <>
-      <div className="my-3 max-h-64 overflow-auto rounded-lg border border-border">
-        <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-gray-100"><tr>
-            <th className="p-2">{plan.group_by}</th><th className="p-2">Résultat</th>
-            <th className="p-2">Lignes</th><th className="p-2">Valeurs absentes</th>
-          </tr></thead>
-          <tbody>{rows.map((r,i) => <tr key={i} className="border-t border-border">
-            <td className="p-2">{r.group ?? "(vide)"}</td><td className="p-2 font-semibold">{fmt(r.result)}</td>
-            <td className="p-2">{r.rows}</td><td className="p-2">{r.missing}</td></tr>)}</tbody>
-        </table>
-      </div>
-      {rows.length < groups && <p>{rows.length} groupes affichés sur {groups}.</p>}
-  </>;
+function settings({plan, months}: NonNullable<Answer["study"]>) {
+  const where = Object.entries(plan.where ?? {}).map(([k,v]) => k + " = " + v);
+  return [plan.measure && "Mesure · " + plan.measure, plan.group && "Regroupement · " + plan.group,
+    months?.length ? "Période · " + months.join(" à ") : "", "Filtres · " + (where.join(", ") || "aucun")].filter(Boolean) as string[];
 }
 
-function ResponseBubble({data}: {data: Answer}) {
+const LABELS: Record<string,string> = {
+  sum: "La somme de ", avg: "La moyenne de ", min: "Le minimum de ", max: "Le maximum de ",
+  distinct: "Le nombre de valeurs distinctes dans ", missing: "Le nombre de valeurs absentes dans ",
+};
+
+function Result({data, detail}: {data: Answer; detail?: boolean}) {
   if (data.overview) return <>
-    <p className="font-semibold">{data.worksheet}</p>
-    <ul className="mt-2 list-disc space-y-2 pl-4">{data.overview.map((line,i) => <li key={i}>{line}</li>)}</ul>
-    {data.study&&<details className="mt-2 text-xs"><summary>Vérifier le plan et les filtres</summary>
-      <pre className="whitespace-pre-wrap">{JSON.stringify(data.study,null,2)}</pre></details>}
-    {data.requires_human_review&&<p className="font-semibold">Décision humaine requise. Aucune modification appliquée.</p>}
-    <p className="mt-2 text-xs text-muted">{data.usage.api_calls ? "Aucune donnée modifiée" : "Lecture locale · Aucun nouvel appel IA"}</p>
+    {data.overview.length === 1 ? <p>{data.overview[0]}</p> : <ul>{data.overview.map((line,i) => <li key={i}>{line}</li>)}</ul>}
+    {data.requires_human_review && <p><strong>C’est à toi de décider. Rien n’a été modifié.</strong></p>}
+    {data.study && <details><summary>Voir les réglages du calcul</summary>{settings(data.study).map(line => <p key={line}>{line}</p>)}</details>}
   </>;
   const {plan, rows, matched} = data;
-  const filter = plan.filter_column
-    ? " pour " + plan.filter_column + " " + plan.comparison + " " + plan.value : "";
-  const column = "« " + plan.column + " »";
-  const labels: Record<string,string> = {
-    sum: "La somme de " + column, avg: "La moyenne de " + column,
-    min: "Le minimum de " + column, max: "Le maximum de " + column,
-    distinct: "Le nombre de valeurs distinctes dans " + column,
-    missing: "Le nombre de valeurs absentes dans " + column, count: "Le nombre de lignes"
-  };
+  const filter = plan.filter_column ? " pour " + plan.filter_column + " " + plan.comparison + " " + plan.value : "";
   return <>
-    {data.commentary&&<section className="mb-3 rounded-xl bg-emerald-50 p-3 text-emerald-950">
-      <strong>{data.reading_origin}</strong>
-      {data.commentary.map((line,i)=><p key={i} className="mt-1">{line}</p>)}
-    </section>}
-    <p className="mb-2 break-words text-xs font-medium text-muted">{data.label}</p>
-    {data.insight && <p className="mb-3 leading-relaxed">{data.insight}</p>}
-    {plan.group_by ? <Groups data={data}/> : data.status_count ? null : <>
-      <p>{labels[plan.operation]}{filter} est {rows[0].result === null ? "" : "de "}
-        <strong className="text-primary">{fmt(rows[0].result)}</strong>.</p>
-      {rows[0].missing > 0 && plan.operation !== "missing" &&
-        <p className="text-sm">{rows[0].missing} valeurs absentes exclues du calcul.</p>}
-    </>}
-    <details className="mt-2 text-xs text-muted">
-      <summary className="cursor-pointer">{data.worksheet} · {fmt(matched)} / {fmt(data.total)} lignes · Vérifier le calcul</summary>
-      <p className="my-2">{data.label}</p>
-        {data.sources?.map(s => <p key={s}>{s}</p>)}
-      <p>{data.engine} · {data.usage.api_calls} appel IA · {data.usage.total_tokens ?? "?"} tokens</p>
-      <pre className="mt-2 overflow-auto">{JSON.stringify(plan, null, 2)}</pre>
+    {data.commentary?.map((line,i) => <p key={i}>{line}</p>)}
+    {data.commentary && data.reading_origin && <p className="ui-soft">{data.reading_origin}</p>}
+    {data.insight && <p>{data.insight}</p>}
+    {plan.group_by ? detail ? <Table data={data}/> : <>
+      <p><strong>{data.label}</strong></p>
+      {rows.length > 1 && <Chart {...data}/>}
+      <details open={rows.length === 1}><summary>Voir le tableau</summary><Table data={data}/></details>
+    </> : data.status_count ? null : <p>
+      {plan.operation === "count" ? "Le nombre de lignes" : (LABELS[plan.operation] ?? "Le résultat pour ") + "« " + plan.column + " »"}{filter}
+      <strong className="big">{fmt(rows[0].result)}</strong>
+      {rows[0].missing > 0 && plan.operation !== "missing" && <span className="ui-soft">{rows[0].missing} valeurs absentes exclues du calcul.</span>}
+    </p>}
+    <details open={detail}><summary>Vérifier le calcul · {data.worksheet} · {fmt(matched)} / {fmt(data.total)} lignes</summary>
+      <p>{data.label}</p>
+      {data.sources?.map(s => <p key={s}>{s}</p>)}
     </details>
   </>;
 }
 
-function Conversation({file, sheets, headerRow}: Props) {
-  const [turns,setTurns] = useState<Turn[]>([]);
+/** What « Copier » puts in the clipboard. */
+function plain(a: Answer): string {
+  const own = a.text ?? (a.overview ? a.overview.join("\n") : [...(a.commentary ?? []), a.insight ?? "", a.label,
+    ...a.rows.map(r => (a.plan.group_by ? (r.group ?? "(vide)") + " : " : "") + fmt(r.result))].filter(Boolean).join("\n"));
+  return [own, ...(a.text ? [] : a.additional ?? []).map(plain)].join("\n\n");
+}
+
+/** Last computed answers on this workbook, for « et la moyenne ? ». */
+function context(turns: Turn[], file: File) {
+  const focused = [...turns].reverse().find(t => t.answer && t.file === file && !["clarify","talk","meaning"].includes(t.answer.kind ?? ""))?.answer;
+  const last = focused?.plan ? focused : undefined;
+  return {focused, previous: last?.study || last?.additional || last?.focus ? undefined : last};
+}
+
+function fieldsFor(question: string, mode: string, {focused, previous}: ReturnType<typeof context>) {
+  const fields: Record<string,string> = {message: question, mode, conversation: "true", interactive: "true", discovery_mode: "hybrid"};
+  if (focused?.study) {
+    fields.previous_study = JSON.stringify(focused.study);
+    fields.context_id = focused.context_id;
+  }
+  if (focused?.focus) {
+    fields.focus = JSON.stringify(focused.focus);
+    fields.context_id = focused.context_id;
+  }
+  if (previous) {
+    fields.previous_plan = JSON.stringify({...previous.plan, source_sheet: previous.plan.source_sheet || previous.worksheet});
+    fields.context_id = previous.context_id;
+    if (previous.baseline_filter) fields.baseline_filter = JSON.stringify(previous.baseline_filter);
+  }
+  return fields;
+}
+
+function ideasFor(turns: Turn[], file: File, business: Business | null) {
+  const {previous} = context(turns, file);
+  const ideas = ["Résume ce classeur", "Que représente une ligne ?", "Explore les relations"];
+  if (previous?.plan) {
+    const {plan} = previous;
+    if (["min","max","avg","sum"].includes(plan.operation) && plan.column) ideas.unshift(plan.operation === "avg" ? "Et la somme ?" : "Et la moyenne ?");
+    if (plan.filter_column || plan.filters?.length || previous.label.includes(" = ")) ideas.unshift("Sans filtre");
+    if (plan.group_by && previous.groups > 3) ideas.unshift("Top 3");
+    if (["sum","avg","min","max","count","distinct","missing"].includes(plan.operation)) ideas.unshift("Explique ce résultat");
+    if (plan.group_by && plan.operation === "sum") ideas.unshift("Explique cet écart");
+    if (plan.filters?.some(c => c.column.startsWith("Mois · "))) ideas.unshift("Tous les mois");
+  }
+  // Follow-ups written for the last answer, or first ideas drawn from the workbook.
+  const written = turns.length ? turns[turns.length-1].answer?.questions : business?.questions;
+  const asked = new Set(turns.map(t => t.question));
+  return [...new Set([...(written ?? []), ...ideas])].filter(q => !asked.has(q)).slice(0, turns.length ? 3 : 4);
+}
+
+export default function DataQuestions({file, sheets, headerRow, waiting}: Props) {
+  const [talks,setTalks] = useState<Talk[]>([{id: 0, turns: []}]);
+  const [current,setCurrent] = useState(0);
+  const [busy,setBusy] = useState(false);
   const [input,setInput] = useState("");
   const [mode,setMode] = useState<"auto"|"qwen">("auto");
-  const [busy,setBusy] = useState(false);
+  const [side,setSide] = useState(false);
+  const [away,setAway] = useState(false);
+  const [copied,setCopied] = useState<number>();
+  const [edit,setEdit] = useState<{at:number;text:string}>();
+  const [business,setBusiness] = useState<Business|null>(null);
   const ai = useAI(busy);
+  const remote = !!ai?.hosted;
   const log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [business,setBusiness] = useState<Business|null>(null);
-  const remote = !!ai?.hosted;
+  const request = useRef<AbortController>(undefined);
+  const {turns} = talks.find(t => t.id === current)!;
+  const blocked = busy || !!waiting;
+
   useEffect(() => {
-    if (!remote) return;
+    if (!remote || waiting) return;
     let live = true;
     // The reading is optional here: questions work without it.
     inspect(file,headerRow).then(p => {if (live) setBusiness(p.business)}).catch(() => {});
     return () => {live = false};
-  }, [file, headerRow, remote]);
-  const history = [...turns].reverse();
-  const focused = history.find(t => t.answer && !["clarify","talk","meaning"].includes(t.answer.kind ?? ""))?.answer;
-  const last = focused?.plan ? focused : undefined;
-  const previous = last?.study || last?.additional || last?.focus ? undefined : last;
+  }, [file, headerRow, remote, waiting]);
+  useEffect(() => () => request.current?.abort(), []);
+  // Each new question goes to the top of the screen, with its answer below.
   useEffect(() => {
-    const node = log.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [turns, busy]);
+    const last = log.current?.querySelector<HTMLElement>(".chat-turn:last-child");
+    if (last) log.current!.scrollTo({top: last.offsetTop});
+  }, [turns.length, current]);
+  useEffect(() => {
+    const node = field.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = Math.min(node.scrollHeight, 200) + "px";
+  }, [input]);
 
-  async function send(text: string) {
+  function write(id: number, next: Turn[]) {
+    setTalks(all => all.map(t => t.id === id ? {...t, turns: next} : t));
+  }
+  /** `before` holds the exchanges kept above the question: fewer than `turns` when one is replayed or rewritten. */
+  async function send(text: string, before = turns) {
     const question = text.trim();
-    if (!question || busy) return;
-    setTurns([...turns, {question}]);
+    if (!question || blocked) return;
+    const id = current, stop = new AbortController();
+    request.current = stop;
+    write(id, [...before, {question, file}]);
     setBusy(true);
-    setInput("");
-    const fields: Record<string,string> = {message:question, mode, conversation:"true", interactive:"true",discovery_mode:"hybrid"};
-    if (focused?.study) {
-      fields.previous_study=JSON.stringify(focused.study);
-      fields.context_id=focused.context_id;
-    }
-    if (focused?.focus) {
-      fields.focus=JSON.stringify(focused.focus);
-      fields.context_id=focused.context_id;
-    }
-    if (previous) {
-      fields.previous_plan = JSON.stringify({...previous.plan,source_sheet:previous.plan.source_sheet||previous.worksheet});
-      fields.context_id = previous.context_id;
-      if(previous.baseline_filter)fields.baseline_filter=JSON.stringify(previous.baseline_filter);
-    }
+    setEdit(undefined);
+    let turn: Turn;
     try {
-      const answer = await upload<Answer>("/api/agent/query", file, headerRow, fields, 270000);
-      if (!answer.context_id || (!answer.overview && !answer.rows?.length)) throw new Error("Vérifie la mise à jour de questions.py.");
-      setTurns([...turns, {question, answer}]);
+      const answer = await upload<Answer>("/api/agent/query", file, headerRow, fieldsFor(question, mode, context(before, file)), 270000, stop.signal);
+      if (!answer.context_id || (!answer.overview && !answer.rows?.length)) throw new Error("La réponse est incomplète. Repose ta question.");
+      turn = {question, file, answer};
     } catch (e) {
-      setTurns([...turns, {question, error: e instanceof Error ? e.message : "Réponse indisponible."}]);
-    } finally {
-      setBusy(false);
-      field.current?.focus();
+      turn = {question, file, error: e instanceof Error ? e.message : "Réponse indisponible."};
+    }
+    write(id, [...before, turn]);
+    setBusy(false);
+  }
+  function submit() {
+    if (!input.trim() || blocked) return;
+    void send(input);
+    setInput("");
+  }
+  function show(id: number) {
+    setCurrent(id);
+    setSide(false);
+    setEdit(undefined);
+  }
+  function fresh() {
+    const empty = talks.find(t => !t.turns.length);
+    const id = empty?.id ?? Math.max(...talks.map(t => t.id)) + 1;
+    if (!empty) setTalks([{id, turns: []}, ...talks]);
+    show(id);
+    field.current?.focus();
+  }
+  async function copy(i: number, answer: Answer) {
+    try {
+      await navigator.clipboard.writeText(plain(answer));
+      setCopied(i);
+      setTimeout(() => setCopied(undefined), 1800);
+    } catch { /* The text can still be selected by hand. */ }
+  }
+  // On a phone, Enter adds a line and the round button sends.
+  function enter(e: KeyboardEvent, action: () => void) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(pointer:coarse)").matches) {
+      e.preventDefault();
+      action();
     }
   }
 
-  const prompts: string[] = ["Que représente une ligne ?", "Explore les relations"];
-  if (previous?.plan.column && ["min","max","avg","sum"].includes(previous.plan.operation))
-    prompts.unshift(previous.plan.operation === "avg" ? "Et la somme ?" : "Et la moyenne ?");
-  if (previous?.plan.group_by && previous.plan.operation === "sum") prompts.unshift("Explique cet écart");
-  if (previous?.plan.filter_column || previous?.label.includes(" = ")) prompts.unshift("Sans filtre");
-  if (previous?.plan.group_by && previous.groups > 3) prompts.unshift("Top 3");
-
-  if(previous?.plan && ["sum","avg","min","max","count","distinct","missing"].includes(previous.plan.operation)){
-    prompts.unshift("Explique ce résultat");
-    if(previous.plan.filters?.some(c=>c.column.startsWith("Mois · "))) prompts.unshift("Tous les mois");
-    if(previous.plan.filters?.length) prompts.push("Sans filtre");
-  }
-  // Follow-ups written for the last answer, or first ideas drawn from the workbook.
-  const written = turns.length ? turns[turns.length-1].answer?.questions : business?.questions;
-  if (written?.length) prompts.unshift(...written);
-  return <>
-    <div role="log" aria-label="Échanges avec SheetForge" aria-live="polite" ref={log}
-      className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 p-4">
-      <div className="w-fit max-w-[94%] rounded-2xl rounded-tl-sm border border-border bg-white p-4">
-        {business && <p className="mb-3 leading-relaxed">J’ai lu ton classeur. {business.description}</p>}
-        <p>Je recherche dans <strong>{sheets.length === 1 ? "la feuille du classeur" : "les "+sheets.length+" feuilles"}</strong>. Après un calcul, tu peux préciser un autre groupe ou une autre période. « Explique ce résultat » détaille le calcul.</p>
-        <details className="mt-2 text-sm text-muted"><summary className="cursor-pointer">Feuilles et colonnes</summary>
-          {sheets.map(s => <div key={s.sheet_name} className="mt-2">
-            <strong>{s.sheet_name} · {fmt(s.total_rows)} lignes</strong>
-            <p>{s.columns.map(c=>c.column_name).join(" · ")}</p>
-          </div>)}
-        </details>
-      </div>
-      {turns.map((turn,i) => <div key={i} className="space-y-3">
-        <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-primary px-4 py-3 text-white">
-          {turn.question}
-        </p>
-        <div className="w-fit max-w-[96%] break-words rounded-2xl rounded-tl-sm border border-border bg-white p-4">
-          {turn.answer ? <>
-            {turn.answer.text ? <Reply data={turn.answer}/> : <ResponseBubble data={turn.answer}/>}
-            {turn.answer.ai_notice && <p className="mt-2 text-xs text-muted">{turn.answer.ai_notice}</p>}
-            {turn.answer.additional?.map((extra,i) => <div key={i} className="mt-4 border-t border-border pt-3"><ResponseBubble data={extra}/></div>)}
-            {turn.answer.choices?.map(choice => <button key={choice} type="button" disabled={busy}
-              onClick={() => send(choice)}
-              className="mt-2 block w-full rounded-lg border border-border p-3 text-left text-sm font-medium text-primary hover:bg-gray-50 disabled:opacity-50">{choice}</button>)}
-            {turn.answer.usage.model && turn.answer.usage.api_calls > 0 && <p className="mt-3 text-xs text-muted">
-              {turn.answer.usage.model} · {turn.answer.usage.api_calls} appel(s) · {turn.answer.usage.total_tokens ?? "?"} tokens
-              {turn.answer.usage.duration_ms !== undefined && " · " + (turn.answer.usage.duration_ms/1000).toFixed(1) + " s"}
-            </p>}
-          </> : turn.error ?
-            <><p role="alert">{turn.error}</p>
-              <button type="button" className="mt-2 text-sm font-semibold text-primary" disabled={busy}
-                onClick={() => {setInput(turn.question); field.current?.focus();}}>Reformuler</button></> :
-            <span className="flex items-center gap-2"><LoaderCircle className="animate-spin" size={18}/> Je vérifie les données…</span>}
-        </div>
-      </div>)}
-    </div>
-    <div className="border-t border-border p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs">
-        <label className="font-medium">Analyse
-          <select aria-label="Mode d’analyse" value={mode} disabled={busy}
-            onChange={e=>setMode(e.target.value==="qwen"?"qwen":"auto")}
-            className="ml-2 rounded-lg border border-border bg-white px-2 py-1">
-            <option value="auto">Auto</option>
-            <option value="qwen">{ai ? aiLabel(ai) : "IA"}</option>
-          </select>
-        </label>
-        <span className="text-muted">{mode==="auto"?(ai?ai.name:"IA")+" si nécessaire":"Priorité à "+aiLabel(ai)}</span>
-        {ai?.hosted && ai.limit !== null && <span className="ml-auto text-muted">{ai.full ? "IA au complet pour aujourd’hui" : ai.used + " / " + ai.limit + " appels IA aujourd’hui"}</span>}
-      </div>
-      {previous&&<div className="mb-2 break-words rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
-        <b>Contexte · {previous.worksheet}</b><br/>{previous.label}
-      </div>}
-      <div className="mb-3 flex flex-wrap gap-2">{[...new Set(prompts)].slice(0,3).map(q =>
-        <button key={q} type="button" disabled={busy} onClick={() => void send(q)}
-          className="max-w-full break-words rounded-xl bg-primary-light px-3 py-2 text-xs text-primary">{q}</button>)}</div>
-      {focused?.focus && <p className="mb-2 text-xs font-medium text-primary">
-        Fiche active · {focused.focus.sheet} · ligne {focused.focus.row}
-      </p>}
-      <form className="flex items-center gap-2 rounded-xl border border-gray-300 p-2 focus-within:ring-2 focus-within:ring-emerald-100"
-        onSubmit={e=>{e.preventDefault(); void send(input);}}>
-        <textarea ref={field} rows={2} className="min-w-0 flex-1 resize-none px-2 py-1 outline-none"
-          aria-label="Message à SheetForge" placeholder="Pose une question ou précise ta demande…"
-          value={input} onChange={e=>setInput(e.target.value)} maxLength={2000}
-          onKeyDown={e=>{if(e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing){
-            e.preventDefault(); void send(input);
-          }}}/>
-        <button disabled={busy || !input.trim()} aria-label="Envoyer" type="submit"
-          className="rounded-xl bg-primary p-3 text-white disabled:opacity-40"><Send size={20}/></button>
-      </form>
-    <p className="mt-2 text-xs text-muted">Lecture seule · Les références renvoient aux lignes Excel. {privacyNotice(ai)}</p>
-    </div>
-  </>;
-}
-
-function WorkbookChat({file,sheets,headerRow}: Props) {
-  const [version,setVersion] = useState(0);
   if (!sheets.length) return null;
-  return <section className="flex h-[min(76dvh,760px)] min-h-[480px] flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-sm lg:h-[calc(100dvh-128px)]">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-      <h2 className="flex items-center gap-2 text-xl font-bold text-heading"><MessageSquare className="text-primary" size={23}/>Assistant de données</h2>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-full bg-primary-light px-3 py-1 text-xs font-medium text-primary">Tout le classeur</span>
-        <button type="button" className="flex items-center gap-2 text-sm font-semibold text-primary"
-          onClick={()=>setVersion(v=>v+1)}><RotateCcw size={16}/>Recommencer</button>
+  const {focused, previous} = context(turns, file);
+  const chip = focused?.focus ? "Fiche active · " + focused.focus.sheet + " · ligne " + focused.focus.row : previous && previous.worksheet + " · " + previous.label;
+  const ideas = ideasFor(turns, file, business);
+  const named = talks.filter(t => t.turns.length);
+  return <section className="ui chat" aria-label="Assistant de données">
+    <div className={"chat-side" + (side ? " open" : "")}>
+      <button type="button" onClick={fresh}><SquarePen size={18}/><span>Nouvelle discussion</span></button>
+      {named.length > 0 && <p>Discussions de cette visite</p>}
+      {named.map(t => <button key={t.id} type="button" aria-current={t.id === current} title={t.turns[0].question} onClick={() => show(t.id)}>
+        <MessageSquare size={16}/><span>{t.turns[0].question}</span></button>)}
+    </div>
+    <div className="chat-veil" onClick={() => setSide(false)}/>
+    <div className={"chat-main" + (turns.length ? "" : " empty")}>
+      <header className="chat-top">
+        <button type="button" className="ui-btn plain icon chat-menu" aria-label="Voir les discussions" aria-expanded={side} onClick={() => setSide(true)}><Menu size={20}/></button>
+        <select aria-label="Mode d’analyse" value={mode} disabled={busy} title={mode === "auto" ? "L’IA intervient si nécessaire" : "Priorité à " + aiLabel(ai)}
+          onChange={e => setMode(e.target.value === "qwen" ? "qwen" : "auto")}>
+          <option value="auto">Assistant · Auto</option>
+          <option value="qwen">Assistant · {ai ? aiLabel(ai) : "IA"}</option>
+        </select>
+        <button type="button" className="ui-btn plain icon chat-menu push" aria-label="Nouvelle discussion" onClick={fresh}><SquarePen size={19}/></button>
+      </header>
+      <div className="chat-log" role="log" aria-label="Échanges avec SheetForge" aria-live="polite" ref={log}
+        onScroll={e => {const n = e.currentTarget; setAway(n.scrollHeight - n.scrollTop - n.clientHeight > 160)}}>
+        <div className="chat-col">
+          {!turns.length && <div className="chat-hello">
+            <h2>Que veux-tu savoir ?</h2>
+            <p>{business ? business.description : "Pose ta question avec tes mots. Je cherche dans " + (sheets.length === 1 ? "la feuille" : "les " + sheets.length + " feuilles") + " de ton classeur et je vérifie chaque chiffre."}</p>
+          </div>}
+          {turns.map((turn,i) => {
+            const last = i === turns.length-1, {answer} = turn, done = answer || turn.error, above = turns.slice(0,i);
+            return <article className="chat-turn" key={i}>
+              <div className="chat-ask">
+                {edit?.at === i ? <form className="chat-edit" onSubmit={e => {e.preventDefault(); void send(edit.text, above);}}>
+                  <textarea autoFocus aria-label="Modifier la question" maxLength={2000} value={edit.text} onChange={e => setEdit({at: i, text: e.target.value})}
+                    onKeyDown={e => enter(e, () => void send(edit.text, above))}/>
+                  <div className="ui-row" style={{justifyContent: "flex-end"}}>
+                    <button type="button" className="ui-btn" onClick={() => setEdit(undefined)}>Annuler</button>
+                    <button className="ui-btn primary" disabled={blocked || !edit.text.trim()}>Envoyer</button>
+                  </div>
+                </form> : <>
+                  <p>{turn.question}</p>
+                  <div className="chat-tools"><button type="button" disabled={blocked} title="Modifier la question. Les échanges suivants seront remplacés." aria-label="Modifier la question"
+                    onClick={() => setEdit({at: i, text: turn.question})}><Pencil size={16}/></button></div>
+                </>}
+              </div>
+              {answer ? <div className={"chat-answer" + (last ? " chat-in" : "")}>
+                {answer.text ? <Reply data={answer}/> : <Result data={answer}/>}
+                {answer.additional?.map((extra,j) => <Result key={j} data={extra}/>)}
+                {answer.ai_notice && <p className="ui-soft">{answer.ai_notice}</p>}
+              </div> : turn.error ? <p role="alert" className="ui-alert">{turn.error}</p>
+                : <p className="chat-wait" role="status"><i/>Je lis tes données et je vérifie les chiffres…</p>}
+              {done && <div className="chat-tools">
+                {answer && <button type="button" title="Copier" aria-label="Copier la réponse" onClick={() => void copy(i, answer)}>{copied === i ? <Check size={16}/> : <Copy size={16}/>}</button>}
+                {last && <button type="button" disabled={blocked} title="Relancer la question" aria-label="Relancer la question" onClick={() => void send(turn.question, above)}><RotateCcw size={16}/></button>}
+                {answer && answer.usage.model && answer.usage.api_calls > 0 && <span className="ui-soft" style={{alignSelf: "center", marginLeft: 6}}>
+                  Avec l’aide de {modelLabel(answer.usage.model)}{answer.usage.duration_ms !== undefined && " · " + (answer.usage.duration_ms/1000).toLocaleString("fr-FR",{maximumFractionDigits:1}) + " s"}</span>}
+              </div>}
+              {last && done && <div className="chat-next">{(answer?.choices ?? ideas).map(q =>
+                <button key={q} type="button" disabled={blocked} onClick={() => void send(q)}>{q}<CornerDownRight size={16}/></button>)}</div>}
+            </article>;
+          })}
+        </div>
       </div>
-    </header>
-    <Conversation key={JSON.stringify([version,headerRow])} file={file} sheets={sheets} headerRow={headerRow}/>
+      <div className="chat-foot"><div className="chat-col">
+        {away && turns.length > 0 && <button type="button" className="chat-down" aria-label="Aller à la fin" onClick={() => log.current?.scrollTo({top: log.current.scrollHeight})}><ArrowDown size={18}/></button>}
+        <form className="chat-box" onSubmit={e => {e.preventDefault(); submit();}}>
+          <textarea ref={field} rows={1} aria-label="Message à SheetForge" placeholder="Pose ta question" maxLength={2000}
+            value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => enter(e, submit)}/>
+          <div>
+            {waiting ? <span className="chat-chip" role="status">{waiting}</span> : chip && <span className="chat-chip" title={"Ta prochaine question peut s’appuyer sur ce calcul. " + chip}>{chip}</span>}
+            {busy ? <button type="button" className="chat-send" aria-label="Arrêter la réponse" title="Arrêter" onClick={() => request.current?.abort()}><Square size={14} fill="currentColor"/></button>
+              : <button type="submit" className="chat-send" aria-label="Envoyer" disabled={blocked || !input.trim()}><ArrowUp size={20}/></button>}
+          </div>
+        </form>
+        {!turns.length && <div className="chat-ideas">{ideas.map(q => <button key={q} type="button" disabled={blocked} onClick={() => void send(q)}>{q}</button>)}</div>}
+        <div className="chat-note">
+          Lecture seule, tes données ne changent pas.{ai?.hosted && ai.limit !== null && <> {ai.full ? "IA au complet pour aujourd’hui." : ai.used + " / " + ai.limit + " appels IA aujourd’hui."}</>}{" "}
+          {ai?.hosted && <details><summary>Données envoyées à Google</summary><p>{privacyNotice(ai)}</p></details>}
+        </div>
+      </div></div>
+    </div>
   </section>;
-}
-
-export default function DataQuestions(props: Props) {
-  const [lastFile,setLastFile] = useState(props.file);
-  const [version,setVersion] = useState(0);
-  if (lastFile !== props.file) {
-    setLastFile(props.file);
-    setVersion(version + 1);
-  }
-  return <WorkbookChat key={version} {...props}/>;
 }

@@ -1,8 +1,8 @@
 import { privacyNotice, useAI } from "../hooks/useAI";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
-  Table2,
+  AppWindow,
   CirclePlay,
   X,
   ArrowRight,
@@ -11,15 +11,22 @@ import {
 } from "lucide-react";
 
 import FileUpload from "../components/ui/FileUpload";
+import AppPreview from "../generated/AppPreview";
+import { call, TABS, type OwnedApp } from "../generated/model";
 
 
-
+const STEPS = [
+  ["Importe ton classeur", "Feuilles, colonnes, formules et liens sont repérés pour toi."],
+  ["Choisis ce que tu gardes", "Modules, champs, indicateurs et onglets, avec un aperçu à chaque étape."],
+  ["Travaille dedans", "Tableau de bord, fiches à modifier, analyses et assistant, sur ordinateur comme sur téléphone."],
+];
 
 type ImportPageProps = {
   onAnalyze: (file: File, headerRow?: number) => Promise<void>;
   loading: boolean;
   error: string;
   onReset: () => void;
+  user: string | null | undefined;
 };
 
 function ImportPage({
@@ -27,6 +34,7 @@ function ImportPage({
   loading,
   error,
   onReset,
+  user,
 }: ImportPageProps) {
   const ai = useAI();
   const demo = useRef<HTMLDialogElement>(null);
@@ -51,7 +59,7 @@ function ImportPage({
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }), 1);
     } catch {
-      setDemoError("Could not load the demo workbook. Check the demo files and try again.");
+      setDemoError("Le classeur de démonstration n’a pas pu être chargé. Réessaie dans un instant.");
     } finally {
       setFetching(false);
     }
@@ -62,57 +70,31 @@ function ImportPage({
     useState<File | null>(null);
 
   return (
-    <main
-      className="
-        mx-auto grid min-h-[calc(100vh-85px)]
-        max-w-[1600px] grid-cols-1
-        items-center gap-12
-        px-6 py-12
-        lg:grid-cols-2 lg:px-16
-      "
-    >
+    <main className="mx-auto max-w-[1280px] px-4 pb-20 md:px-8">
+    <div className="grid grid-cols-1 items-center gap-10 py-10 lg:min-h-[calc(100dvh-90px)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       {/* Partie gauche */}
       <section className="w-full max-w-[650px]">
-        <div
-          className="
-            mb-7 flex items-center gap-4
-            text-primary
-          "
-        >
-          <Table2 size={36} strokeWidth={1.8} />
-
-          <span
-            className="
-              text-sm font-bold uppercase
-              tracking-[0.2em] md:text-lg
-            "
-          >
-            New project
-          </span>
-        </div>
-
         <h1
           className="
             text-4xl font-extrabold
-            leading-[1.1] tracking-[-0.045em]
+            leading-[1.1] tracking-[-0.035em]
             text-heading
-            md:text-5xl xl:text-6xl
+            md:text-5xl
           "
         >
-          Turn your spreadsheet
+          Transforme ton classeur
           <br />
-          into a working app.
+          en application.
         </h1>
 
         <p
           className="
-            mb-10 mt-6 text-lg
+            mb-7 mt-4 text-lg
             leading-relaxed text-muted
-            md:text-xl lg:text-2xl
           "
         >
-          Import your spreadsheet, review its rules,
-          and build an app your team can use.
+          Importe ton fichier Excel, vérifie ses règles
+          et crée une application prête à l’emploi.
         </p>
 
         {ai?.hosted && <p className="mb-4 text-sm text-muted">{privacyNotice(ai)}</p>}
@@ -171,11 +153,11 @@ function ImportPage({
           className="animate-spin"
         />
 
-        Analyzing workbook...
+        Analyse du classeur…
       </>
     ) : (
       <>
-        Analyze workbook
+        Analyser le classeur
         <ArrowRight size={22} />
       </>
     )}
@@ -196,18 +178,17 @@ function ImportPage({
             }
           }}
           className="
-            mt-7 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
+            mt-5 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
             text-base font-medium text-heading
-            md:text-lg
           "
         >
           <CirclePlay
-            size={28}
+            size={24}
             className="text-primary"
           />
 
           <span className="underline underline-offset-4">
-            Try the demo workbook
+            Essayer le classeur de démonstration
           </span>
         </button>
 
@@ -226,25 +207,25 @@ function ImportPage({
         >
           <header className="flex items-center justify-between gap-3 px-5 py-4">
             <div>
-              <h2 id="demo-title" className="text-xl font-bold">Energy Monitor</h2>
-              <p className="text-sm text-muted">SheetForge walkthrough · English · 2 min 09 s</p>
+              <h2 id="demo-title" className="text-xl font-bold">Suivi de l’énergie</h2>
+              <p className="text-sm text-muted">Visite guidée de SheetForge · vidéo en anglais · 2 min 09 s</p>
             </div>
-            <button type="button" aria-label="Close demo" onClick={() => demo.current?.close()}
+            <button type="button" aria-label="Fermer la démonstration" onClick={() => demo.current?.close()}
               className="cursor-pointer rounded-full border border-border p-2 hover:bg-gray-100">
               <X size={20} />
             </button>
           </header>
-          <video ref={player} controls playsInline preload="none" aria-label="SheetForge walkthrough with English captions"
+          <video ref={player} controls playsInline preload="none" aria-label="Visite guidée de SheetForge, sous-titrée en anglais"
             className="block max-h-[57dvh] w-full bg-black" style={{aspectRatio: "1360 / 1000"}} />
           <footer className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div className="text-sm">
-              <p className="mb-1">2 sites · 4 readings · Synthetic data</p>
-              <a className="text-primary underline" href={demoPath + workbook} download>Download Excel</a>
-              <a className="ml-4 text-primary underline" href={video} download>Download video</a>
+              <p className="mb-1">2 sites · 4 relevés · Données fictives</p>
+              <a className="text-primary underline" href={demoPath + workbook} download>Télécharger le classeur</a>
+              <a className="ml-4 text-primary underline" href={video} download>Télécharger la vidéo</a>
             </div>
             <button type="button" disabled={fetching || loading} onClick={tryWorkbook}
               className="flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
-              {fetching ? "Loading…" : "Open demo workbook"} <ArrowRight size={18} />
+              {fetching ? "Chargement…" : "Ouvrir le classeur"} <ArrowRight size={18} />
             </button>
           </footer>
           {demoError && <p role="alert" className="px-5 pb-4 text-red-700">{demoError}</p>}
@@ -255,17 +236,68 @@ function ImportPage({
       {/* Illustration 3D */}
       <section
         className="
-            relative flex w-full
+            relative hidden w-full lg:flex
             items-center justify-center
     "
 >
       <div
     className="hero-illustration"
     role="img"
-    aria-label="Spreadsheet transforming into a business application"
+    aria-label="Un classeur Excel qui se transforme en application métier"
   />
     </section>
-        </main>
+    </div>
+
+      {user && <MyApps key={user} />}
+
+      <section className="ui grid grid-cols-1 items-center gap-8 border-t border-border py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div>
+          <h2 className="!text-2xl">Une vraie application, pas une feuille de plus</h2>
+          <ol className="mt-6 grid gap-5">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="flex gap-4">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-light text-sm font-bold text-primary-dark">{i + 1}</span>
+                <div><h3>{title}</h3><p className="ui-soft">{text}</p></div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <figure>
+          <AppPreview title="Suivi des ventes" tabs={TABS} modules={[
+            { title: "Commandes", count: "Commandes", metric: "Somme · Montant", editable: true },
+            { title: "Clients", count: "Clients", metric: "", editable: true },
+          ]} />
+          <figcaption className="ui-soft mt-3 text-center">Exemple d’application, avec ses onglets et ses données.</figcaption>
+        </figure>
+      </section>
+    </main>
+  );
+}
+
+/** Apps of the signed-in account, to go straight back to work. */
+function MyApps() {
+  const [apps, setApps] = useState<OwnedApp[]>([]);
+  useEffect(() => {
+    let live = true;
+    // Optional here: « Mes applications » reports the errors.
+    call<OwnedApp[]>("", "mine").then(r => { if (live) setApps(r); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (!apps.length) return null;
+  return (
+    <section className="ui pb-14">
+      <h2 className="mb-4 !text-2xl">Reprendre une application</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {apps.slice(0, 6).map(app => (
+          <a key={app.key} href={"#/app/" + app.key} className="ui-card flex items-center gap-4 !p-4 hover:border-primary">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary-light text-primary"><AppWindow size={22} /></span>
+            <span className="min-w-0"><b className="block truncate">{app.title}</b>
+              <span className="ui-soft">Créée le {new Date(app.created * 1000).toLocaleDateString("fr-FR")}</span></span>
+          </a>
+        ))}
+      </div>
+      {apps.length > 6 && <p className="ui-soft mt-3">Les autres sont dans « Mes applications », en haut de la page.</p>}
+    </section>
   );
 }
 

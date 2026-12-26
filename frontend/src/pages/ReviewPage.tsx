@@ -3,7 +3,9 @@ import DataQuestions from "../components/ui/DataQuestions";
 import { useMemo, useState } from "react";
 import { workbookRules, type RuleGroup } from "../utils/workbookRules";
 import {
+  AppWindow,
   ArrowLeft,
+  Sparkles,
   FileSpreadsheet,
   Database,
   Table2,
@@ -25,6 +27,16 @@ import type {
 } from "../types/workbook";
 
 
+// Codes renvoyés par le serveur, affichés en français.
+const DATA_TYPES: Record<string, string> = {
+  empty: "vide", formula: "formule", boolean: "vrai ou faux", integer: "nombre entier",
+  float: "nombre décimal", datetime: "date", text: "texte", mixed: "types mélangés",
+};
+const FORMULA_CATEGORIES: Record<string, string> = {
+  conditional: "condition", aggregation: "agrégation", lookup: "recherche", logical: "logique",
+  date: "date", text: "texte", arithmetic: "calcul", unknown: "autre",
+};
+
 type ReviewPageProps = {
   analysis: WorkbookAnalysis;
   file: File;
@@ -45,7 +57,7 @@ function RuleAgent({ file, rule, headerRow }: {
       <div
         className="
           grid grid-cols-1 gap-6
-          2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]
+          lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]
         "
       >
         <AIBuilder
@@ -61,23 +73,6 @@ function RuleAgent({ file, rule, headerRow }: {
           onReject={agent.rejectProposal}
           loading={agent.loading}
         />
-      </div>
-
-      <div
-        className="
-          mt-4 flex flex-wrap gap-6
-          text-xs text-muted
-        "
-      >
-        <span>Modèle · {agent.model || "en attente"}</span>
-
-        <span>
-          API calls: {agent.apiCalls}
-        </span>
-
-        <span>
-          Reported tokens: {agent.totalTokens}
-        </span>
       </div>
 
     </div>
@@ -100,88 +95,81 @@ function ReviewPage({
   );
 
   const { summary } = analysis;
+  const [tab, setTab] = useState<"create" | "chat" | "analysis">("create");
+  const [asked, setAsked] = useState(false);
+  function open(next: typeof tab) {
+    setTab(next);
+    if (next === "chat") setAsked(true);
+    window.scrollTo(0, 0);
+  }
 
   const metrics = [
     {
-      label: "Worksheets",
+      label: "Feuilles",
       value: summary.total_sheets,
       icon: FileSpreadsheet,
     },
     {
-      label: "Total rows",
+      label: "Lignes",
       value: summary.total_rows,
       icon: Database,
     },
     {
-      label: "Columns",
+      label: "Colonnes",
       value: summary.total_columns,
       icon: Table2,
     },
     {
-      label: "Formulas",
+      label: "Formules",
       value: summary.total_formulas,
       icon: Calculator,
     },
     {
-      label: "Relationships",
+      label: "Relations",
       value: summary.total_relationships,
       icon: Network,
     },
     {
-      label: "Missing cells",
+      label: "Cellules vides",
       value: summary.total_missing_cells,
       icon: AlertTriangle,
     },
   ];
 
 
+  const sections = [
+    { id: "create", name: "Créer l’application", icon: AppWindow },
+    { id: "chat", name: "Assistant", icon: Sparkles },
+    { id: "analysis", name: "Détail du classeur", icon: Table2 },
+  ] as const;
+
   return (
-    <main className="mx-auto grid max-w-[1800px] grid-cols-1 items-start gap-6 px-4 py-6 lg:grid-cols-[minmax(360px,35%)_minmax(0,1fr)] lg:px-7">
-      <aside aria-label="Assistant de données" className="min-w-0 lg:sticky lg:top-5">
-        <DataQuestions file={file} sheets={analysis.data_profile.sheets} headerRow={headerRow} />
-      </aside>
-      <div className="min-w-0">
-
-      <button
-        onClick={onBack}
-        className="
-          mb-8 flex items-center gap-2
-          font-medium text-muted hover:text-primary
-        "
-      >
-        <ArrowLeft size={20} />
-        Retour à la préparation
-      </button>
-
-      <div className="mb-10">
-        <h1
-          className="
-            text-4xl font-extrabold
-            tracking-tight text-heading
-          "
-        >
-          Analyse du classeur
-        </h1>
-
-        <div className="mt-4 flex items-center gap-3">
-          <FileSpreadsheet
-            size={24}
-            className="text-primary"
-          />
-
-          <span className="break-all text-lg text-muted">
-            {analysis.filename}
-          </span>
+    <main className="ui review">
+      <div className="mx-auto w-full max-w-[1280px] px-4 pt-4 md:px-8">
+        <div className="mb-1 flex items-center gap-2">
+          <button className="ui-btn plain icon" onClick={onBack} aria-label="Retour à la préparation" title="Retour à la préparation">
+            <ArrowLeft size={20} />
+          </button>
+          <span className="truncate font-semibold">{analysis.filename}</span>
+        </div>
+        <div className="ui-tabs" role="tablist" aria-label="Que faire de ce classeur">
+          {sections.map(({ id, name, icon: Icon }) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => open(id)}><Icon size={17} />{name}</button>
+          ))}
         </div>
       </div>
-
-      <Builder file={file} headerRow={headerRow}/>
+      {/* Chaque onglet reste en place, pour garder la saisie et la discussion. */}
+      <div hidden={tab !== "create"} className="mx-auto max-w-[1280px] px-4 py-6 md:px-8"><Builder file={file} headerRow={headerRow} /></div>
+      {asked && <div hidden={tab !== "chat"} className="review-chat">
+        <DataQuestions file={file} sheets={analysis.data_profile.sheets} headerRow={headerRow} />
+      </div>}
+      <div hidden={tab !== "analysis"} className="mx-auto max-w-[1280px] px-4 py-6 md:px-8">
       {/* Indicateurs */}
 
       <section
         className="
           grid grid-cols-2 gap-4
-          md:grid-cols-3 2xl:grid-cols-6
+          md:grid-cols-3 xl:grid-cols-6
         "
       >
         {metrics.map((metric) => {
@@ -193,7 +181,7 @@ function ReviewPage({
               key={metric.label}
               className="
                 rounded-2xl border border-border
-                bg-white p-5 shadow-sm
+                bg-white p-4
               "
             >
               <Icon
@@ -205,8 +193,8 @@ function ReviewPage({
                 {metric.label}
               </p>
 
-              <h2 className="mt-2 text-3xl font-bold">
-                {metric.value.toLocaleString()}
+              <h2 className="mt-1 text-xl font-bold">
+                {metric.value.toLocaleString("fr-FR")}
               </h2>
             </article>
           );
@@ -255,7 +243,7 @@ function ReviewPage({
           {analysis.data_profile.sheets.map(sheet => (
             <details key={sheet.sheet_name} className="mt-3">
               <summary className="cursor-pointer">{sheet.sheet_name} · Voir les colonnes</summary>
-              {sheet.columns.map(c => <p key={c.column_name}>{c.column_name} · {c.data_type} · {c.missing_values} valeurs manquantes</p>)}
+              {sheet.columns.map(c => <p key={c.column_name}>{c.column_name} · {DATA_TYPES[c.data_type] ?? c.data_type} · {c.missing_values} valeurs manquantes</p>)}
             </details>
           ))}
         </div>
@@ -266,10 +254,10 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-6 text-2xl font-bold">
+        <h2 className="mb-6 text-xl font-bold">
           Feuilles détectées
         </h2>
 
@@ -278,12 +266,12 @@ function ReviewPage({
 
             <thead>
               <tr className="bg-gray-50 text-sm text-muted">
-                <th className="p-4">Worksheet</th>
-                <th className="p-4">Rows</th>
-                <th className="p-4">Columns</th>
-                <th className="p-4">Missing</th>
-                <th className="p-4">Duplicates</th>
-                <th className="p-4">Completeness</th>
+                <th className="p-4">Feuille</th>
+                <th className="p-4">Lignes</th>
+                <th className="p-4">Colonnes</th>
+                <th className="p-4">Cellules vides</th>
+                <th className="p-4">Doublons</th>
+                <th className="p-4">Remplissage</th>
               </tr>
             </thead>
 
@@ -323,7 +311,7 @@ function ReviewPage({
                         px-3 py-1 font-semibold text-primary
                       "
                     >
-                      {sheet.completeness_percentage}%
+                      {sheet.completeness_percentage.toLocaleString("fr-FR")} %
                     </span>
                   </td>
                 </tr>
@@ -339,16 +327,16 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-5 text-2xl font-bold">
+        <h2 className="mb-5 text-xl font-bold">
           Formules détectées
         </h2>
 
         {summary.total_formulas === 0 && (
           <p className="text-muted">
-            No formulas detected.
+            Aucune formule détectée.
           </p>
         )}
 
@@ -368,7 +356,7 @@ function ReviewPage({
                 </span>
 
                 <span className="text-sm text-primary">
-                  {formula.category}
+                  {FORMULA_CATEGORIES[formula.category] ?? formula.category}
                 </span>
               </div>
 
@@ -378,14 +366,14 @@ function ReviewPage({
                   rounded-lg bg-gray-50 p-3
                 "
               >
-                {formula.formula ?? "Unsupported formula"}
+                {formula.formula ?? "Formule non prise en charge"}
               </code>
             </div>
           ))}
 
         {summary.total_formulas > 10 && (
           <p className="text-sm text-muted">
-            Showing 10 of {summary.total_formulas} formulas.
+            10 formules affichées sur {summary.total_formulas.toLocaleString("fr-FR")}.
           </p>
         )}
       </section>
@@ -395,16 +383,16 @@ function ReviewPage({
       <section
         className="
           mt-8 rounded-2xl border
-          border-border bg-white p-6
+          border-border bg-white p-4 md:p-6
         "
       >
-        <h2 className="mb-5 text-2xl font-bold">
+        <h2 className="mb-5 text-xl font-bold">
           Relations suggérées
         </h2>
 
         {summary.total_relationships === 0 && (
           <p className="text-muted">
-            No relationships detected.
+            Aucune relation détectée.
           </p>
         )}
 
@@ -436,11 +424,11 @@ function ReviewPage({
               </div>
 
               <p className="mt-3 text-sm text-muted">
-                Match: {relation.match_percentage}%
+                Correspondance · {relation.match_percentage.toLocaleString("fr-FR")} %
               </p>
 
               <p className="mt-2 text-sm text-muted">
-                Orphan records: {relation.orphan_count}
+                Lignes sans correspondance · {relation.orphan_count}
               </p>
 
               <span
@@ -450,7 +438,7 @@ function ReviewPage({
                   text-sm font-medium text-amber-700
                 "
               >
-                Pending human review
+                À vérifier
               </span>
             </div>
           )

@@ -19,13 +19,14 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from .auth import current_user, remember_account
+from .auth import current_user, paced, remember_account
 from .simulation import _read_rule, SUPPORTED_OPERATORS
-from ..services import business, owners
+from ..services import business, limits, owners
 from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
 from ..services.excel_reader import read_excel_file, MAX_FILE_SIZE, MAX_ROWS
+from ..services.names import heading, linked_names, naming, searching
 from ..services.records import numeric, personal, safe
 from ..services.dialogue import norm
 
@@ -46,10 +47,15 @@ class Selection(Strict):
     editable:bool=False
 
 
+Tab=Literal["analytics","records","assistant"]
+TABS=["analytics","records","assistant"]
+
+
 class Blueprint(Strict):
     title:str=Field(min_length=1,max_length=120)
     about:str=Field("",max_length=700)
     modules:list[Selection]=Field(min_length=1,max_length=10)
+    tabs:list[Tab]=Field(default_factory=lambda:list(TABS),max_length=3)
     approved:bool
 
 
@@ -133,8 +139,13 @@ def propose(name,content,header,about=None):
     modules.sort(key=lambda m:(not m.get("useful",True),m["sheet"]!=context["focus"]))
     if about and not any(m.get("useful") for m in modules):
         modules[0]["useful"]=True
+    links=[]
+    for e in report["links"]:
+        if e["status"]=="verified":
+            parent=next((m for m in modules if m["sheet"]==e["parent"]),None)
+            links.append({**e,"name":naming(e["parent"],parent["fields"],e["target"]) if parent else None})
     title=(about["title"] if about else "") or context["model_title"] or (context["title"] if context["focus"] else Path(name).stem)
-    return dict(title=title[:120],about=about["description"] if about else "",modules=modules,links=[e for e in report["links"] if e["status"]=="verified"]),frames
+    return dict(title=title[:120],about=about["description"] if about else "",modules=modules,links=links),frames
 
 
 def compile_app(plan,proposal):
@@ -171,7 +182,8 @@ def compile_app(plan,proposal):
         parent=next((i for i,m in enumerate(plan.modules) if m.sheet==e["parent"] and e["target"] in m.fields),None)
         if child is not None and parent is not None:
             links.append(dict(child=child,parent=parent,key=e["key"],target=e["target"],label=e["label"]))
-    return dict(title=plan.title.strip(),about=plan.about.strip(),modules=modules,links=links)
+    return dict(title=plan.title.strip(),about=plan.about.strip(),modules=modules,links=links,
+                tabs=[t for t in TABS if t in plan.tabs])
 
 
 def db_path(key):
@@ -222,9 +234,10 @@ def packed(row):
     return json.dumps(row,ensure_ascii=False,allow_nan=False),norm(" ".join(str(x) for x in row if x is not None))
 
 
-@router.post("/generate",dependencies=[Depends(remember_account)])
+@router.post("/generate",dependencies=[Depends(remember_account),Depends(paced)])
 def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000),
              user=Depends(current_user)):
+    limits.room_for_app(user["id"])
     raw=file.file.read(MAX_FILE_SIZE+1)
     if len(raw)>MAX_FILE_SIZE:
         fail("Maximum 5 Mo.",413)
@@ -262,7 +275,8 @@ def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),bluep
                         data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
                         yield i,line,*packed(compute(m["fields"],data))
                 db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
-        owners.attach_app(key,user["id"],spec["title"])
+        if not owners.attach_app(key,user["id"],spec["title"],limits.apps_limit()):
+            raise limits.too_many_apps()
         return {"key":key}
     except Exception:
         path.unlink(missing_ok=True)
@@ -299,7 +313,64 @@ def claim(x_app_key:str=Header(...),user=Depends(current_user)):
 @router.get("/current")
 def current(x_app_key:str=Depends(owned_key)):
     with session(x_app_key) as (_,spec,version):
-        return {**spec,"version":version}
+        return {"tabs":TABS,**spec,"version":version}
+
+
+class Settings(Strict):
+    version:int
+    title:str=Field(min_length=1,max_length=120)
+    about:str=Field("",max_length=700)
+    modules:list[str]=Field(min_length=1,max_length=10)
+    tabs:list[Tab]=Field(max_length=3)
+
+
+@router.post("/settings")
+def configure(req:Settings,x_app_key:str=Depends(owned_key)):
+    """Names and tabs only. The fields, rules and records stay as approved."""
+    titles=[t.strip() for t in req.modules]
+    if not req.title.strip() or any(not 1<=len(t)<=72 for t in titles):
+        fail("Donne un nom à l’application et à chaque module, 72 caractères au maximum par module.")
+    with session(x_app_key,True) as (db,spec,version):
+        if req.version!=version:
+            fail("Données modifiées ailleurs. Recharge la page.",409)
+        if len(titles)!=len(spec["modules"]):
+            fail("Modules incomplets.")
+        for m,title in zip(spec["modules"],titles):
+            m["title"]=title
+        spec.update(title=req.title.strip(),about=req.about.strip(),tabs=[t for t in TABS if t in req.tabs])
+        db.execute("UPDATE app SET config=?,version=version+1",(json.dumps(spec,ensure_ascii=False),))
+        result={**spec,"version":version+1}
+    owners.rename_app(x_app_key,result["title"])
+    return result
+
+
+@router.get("/linked")
+def linked(index:int,id:int,x_app_key:str=Depends(owned_key)):
+    """Records joined to one record by the approved links, ten at most for each link."""
+    with session(x_app_key) as (db,spec,_version):
+        m=module(spec,index)
+        record=db.execute("SELECT data FROM records WHERE module=? AND id=?",(index,id)).fetchone()
+        if not record:
+            fail("Fiche absente.",404)
+        data=json.loads(record[0])
+        fields=[f["name"] for f in m["fields"]]
+        found=[]
+        for edge in spec["links"]:
+            for here,mine,there,theirs in (("child","key","parent","target"),("parent","target","child","key")):
+                if edge[here]!=index or data[fields.index(edge[mine])] is None:
+                    continue
+                other=module(spec,edge[there])
+                base=" FROM records WHERE module=? AND "+expr(other,edge[theirs])+"=?"
+                args=(edge[there],data[fields.index(edge[mine])])
+                rows=[dict(id=i,source=s,values=json.loads(d)) for i,s,d in
+                      db.execute("SELECT id,source,data"+base+" ORDER BY id LIMIT 10",args)]
+                names={}
+                for field,(_column,known) in linked_names(db,spec,edge[there],expr).items():
+                    at=[f["name"] for f in other["fields"]].index(field)
+                    names[field]={c:known[c] for c in {str(x["values"][at]) for x in rows} if c in known}
+                found.append(dict(index=edge[there],field=edge[theirs],parent=there=="parent",
+                                  total=db.execute("SELECT count(*)"+base,args).fetchone()[0],rows=rows,names=names))
+        return found
 
 
 @router.get("/rows")
@@ -310,9 +381,11 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         m=module(spec,index)
         base=" FROM records WHERE module=?"
         args=[index]
+        names=linked_names(db,spec,index,expr)
         if q.strip():
-            base+=" AND instr(search,?)>0"
-            args.append(norm(q))
+            clause,values=searching(db,m,names,q,expr)
+            base+=clause
+            args+=values
         group=f"coalesce(CAST({expr(m,m['group'])} AS TEXT),'(vide)')" if m["group"] else None
         options=[]
         if group:
@@ -335,6 +408,10 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         if not -1<=sort<len(m["fields"]):
             fail("Colonne de tri inconnue.")
         order=expr(m,m["fields"][sort]["name"]) if sort>=0 else "id"
+        if sort>=0 and m["fields"][sort]["name"] in names:
+            shown=names[m["fields"][sort]["name"]][1]
+            db.create_function("sf_name",1,lambda v:norm(shown.get(v,v or "")),deterministic=True)
+            order=f"sf_name(CAST({order} AS TEXT))"
         order+=(" DESC" if descending else " ASC")+",id"
         metric="count(*)"
         valid="count(*)"
@@ -350,7 +427,21 @@ def browse(index:int,page:int=0,q:str="",category:str="",period:str="",sort:int=
         dashboard.update(periods=periods,date=date_field)
         rows=[dict(id=i,source=s,values=json.loads(data)) for i,s,data in db.execute(
             "SELECT id,source,data"+base+f" ORDER BY {order} LIMIT 25 OFFSET ?",[*args,page*25])]
-        return dict(dashboard=dashboard,total=total,value=value,filled=filled,rows=rows,bars=bars,options=options,version=version)
+        # Codes stay in the rows and the filter. Only what is displayed uses the names.
+        def rename(items,key):
+            known=names[key][1] if key in names else {}
+            return [{**x,"name":known.get(x["name"],x["name"])} for x in items]
+        dashboard["distribution"]=rename(dashboard["distribution"],m["group"])
+        dashboard["breakdown"]=rename(dashboard["breakdown"],dashboard["dimension"])
+        bars=rename(bars,m["group"])
+        used={}
+        for i,f in enumerate(m["fields"]):
+            if f["name"] in names:
+                known=names[f["name"]][1]
+                codes={str(r["values"][i]) for r in rows}|(set(options) if f["name"]==m["group"] else set())
+                used[f["name"]]={c:known[c] for c in codes if c in known}
+        options.sort(key=lambda c:norm(used.get(m["group"],{}).get(c,c)))
+        return dict(dashboard=dashboard,total=total,value=value,filled=filled,rows=rows,bars=bars,options=options,names=used,version=version)
 
 
 class Change(Strict):
@@ -472,15 +563,29 @@ def export(x_app_key:str=Depends(owned_key)):
                         headers={"Cache-Control":"no-store","X-App-Version":str(version)})
 
 
+def erase(key):
+    """Delete an app. Can be repeated after an interruption."""
+    path=db_path(key)
+    if path.is_file():
+        try:
+            # Empty first: the content is gone even if the file is still in use.
+            with closing(sqlite3.connect(path)) as db,db:
+                db.execute("DELETE FROM records")
+                db.execute("DELETE FROM app")
+        except sqlite3.DatabaseError:
+            pass
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise HTTPException(503,"Une application est en cours d’utilisation. Réessaie dans un instant.") from exc
+    owners.detach_app(key)
+
+
 @router.delete("/current")
 def remove(confirmed:bool=False,x_app_key:str=Depends(owned_key)):
     if not confirmed:
         fail("Confirmation requise.",409)
-    with session(x_app_key,True) as (db,_,version):
-        db.execute("DELETE FROM records")
-        db.execute("DELETE FROM app")
-    db_path(x_app_key).unlink(missing_ok=True)
-    owners.detach_app(x_app_key)
+    erase(x_app_key)
     return {"deleted":True}
 
 
@@ -525,21 +630,24 @@ def explore_module(req:ExploreRequest,x_app_key:str=Depends(owned_key)):
         columns=[expr(m,k) if k else "NULL" for k in (req.measure,req.other,req.group,req.date)]
         sql="SELECT id,source,"+",".join(columns)+" FROM records WHERE module=?"
         args=[req.index]
+        names=linked_names(db,spec,req.index,expr)
+        naming_column,shown=names.get(req.group,("",{}))
         if req.q.strip():
-            sql+=" AND instr(search,?)>0"
-            args.append(norm(req.q))
+            clause,values=searching(db,m,names,req.q,expr)
+            sql+=clause
+            args+=values
         if req.category:
             if not m["group"]:
                 fail("Catégorie absente.")
             sql+=" AND coalesce(CAST("+expr(m,m["group"])+" AS TEXT),'(vide)')=?"
             args.append(req.category)
-        points=[(i,s,x,y,str(g) if g is not None else "(vide)",month_key(d))
+        points=[(i,s,x,y,shown.get(str(g),str(g)) if g is not None else "(vide)",month_key(d))
                 for i,s,x,y,g,d in db.execute(sql,args)]
     try:
-        report=explore(points,req,req.agg,req.measure,req.group,req.other,req.date)
+        report=explore(points,req,req.agg,req.measure,req.group,req.other,req.date,heading(req.group,bool(shown),fields))
         json.dumps(report,allow_nan=False)
     except (ValueError,OverflowError):
         fail("Valeurs trop grandes pour un calcul fiable.")
     if req.explain:
-        return interpret(report,spec,m,points if personal(req.group) else ())
+        return interpret(report,spec,m,points if personal(req.group) or personal(naming_column) else ())
     return report

@@ -21,9 +21,10 @@ function App() {
     window.addEventListener("hashchange",onHash);
     return ()=>window.removeEventListener("hashchange",onHash);
   },[]);
-  const appId=/^#\/app\/([a-f0-9]{64})$/.exec(hash)?.[1];
+  const [,appId,view,index]=/^#\/app\/([a-f0-9]{64})(?:\/([a-z]+))?(?:\/(\d+))?$/.exec(hash)??[];
 
   const {user,openAccount}=useAccount();
+  const [review,setReview]=useState(false);
 
   const {
     session,
@@ -40,15 +41,17 @@ function App() {
     <LoginForm/>
     <a href="#/">Retour à SheetForge</a>
   </main>;
-  if(appId&&user)return <Workspace key={appId+user} appKey={appId}/>;
+  if(appId&&user)return <Workspace key={appId+user} appKey={appId} view={view} index={Number(index??0)}/>;
   return (
-    <div className="min-h-screen bg-background">
+    <div className="shell min-h-screen bg-background">
 
-      <Navbar currentStep={session ? 2 : 1} />
+      <Navbar currentStep={!session ? 1 : review ? 3 : 2} />
 
       {session ? (
         <PreparePage
           {...session}
+          review={review}
+          setReview={setReview}
           onBack={reset}
         />
       ) : (
@@ -60,6 +63,7 @@ function App() {
           loading={loading}
           error={error}
           onReset={reset}
+          user={user}
         />
       )}
 

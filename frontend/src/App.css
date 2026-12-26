@@ -3,6 +3,8 @@
   width: 35px;
   height: 45px;
   flex-shrink: 0;
+  scale: .8;
+  margin: -4px -3px;
 }
 
 .sheetforge-logo span {
@@ -48,7 +50,7 @@
 
 .hero-illustration {
   width: 100%;
-  max-width: 800px;
+  max-width: 640px;
   aspect-ratio: 810 / 850;
 
   background-image: url("./assets/sheetforge-hero.png");
@@ -98,4 +100,25 @@
   .hero-illustration {
     animation: none;
   }
+}
+
+/* The assistant fills the window under the top bar, like a messaging app. */
+.shell:has(.review-chat:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell:has(.review-chat:not([hidden])) .review {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-chat:not([hidden]) {
+  flex: 1;
+  min-height: 0;
 }

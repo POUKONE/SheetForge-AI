@@ -5,6 +5,7 @@ their checks do not change. Gemini calls are counted per account and per day.
 """
 from contextvars import ContextVar
 import json
+import logging
 import os
 import re
 from time import sleep
@@ -18,6 +19,8 @@ GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/{}:generateC
 GEMINI_MODEL="gemini-3.5-flash-lite"
 DAILY_LIMIT=50
 TOTAL_LIMIT=200
+UNAVAILABLE="L’assistant IA est indisponible pour le moment. Les calculs directs restent disponibles."
+log=logging.getLogger("uvicorn.error")
 # Set for each request by auth.remember_account.
 account=ContextVar("sheetforge_account",default=None)
 
@@ -30,13 +33,19 @@ class AIRefusal(requests.RequestException):
         self.code=code
 
 
+def misconfigured(detail):
+    """The user cannot fix the server: the detail goes to its log."""
+    log.warning("IA indisponible. %s",detail)
+    return AIRefusal("config",UNAVAILABLE)
+
+
 # --- Settings ---
 
 def choice():
     value=os.environ.get("SHEETFORGE_AI","").strip().lower() or "qwen"
     if value not in ("qwen","gemini"):
         # A typing error must not silently change where the data goes.
-        raise AIRefusal("config","Réglage SHEETFORGE_AI inconnu sur le serveur. Valeurs possibles : qwen ou gemini.")
+        raise misconfigured("Réglage SHEETFORGE_AI inconnu. Valeurs possibles : qwen ou gemini.")
     return value
 
 
@@ -74,7 +83,7 @@ def total_limit():
 def gemini_key():
     key=os.environ.get("GEMINI_API_KEY","").strip()
     if not key or not re.fullmatch(r"gemini-[\w.-]+",model_name("")):
-        raise AIRefusal("config","Gemini n’est pas configuré sur le serveur. Vérifie GEMINI_API_KEY et GEMINI_MODEL.")
+        raise misconfigured("Gemini n’est pas configuré. Vérifie GEMINI_API_KEY et GEMINI_MODEL.")
     return key
 
 
@@ -169,7 +178,7 @@ def ask_gemini(payload,timeout):
     key=gemini_key()
     user=account.get()
     if user is None:
-        raise AIRefusal("config","Compte non identifié. L’appel à Gemini est refusé.")
+        raise misconfigured("Compte non identifié. L’appel à Gemini est refusé.")
     limit=daily_limit()
     day=take_call(user,limit,total_limit())
     if not day and calls_today(user)<limit:
@@ -192,8 +201,9 @@ def ask_gemini(payload,timeout):
         if r.status_code==429:
             raise AIRefusal("rate","Gemini reçoit trop de demandes pour le moment. Réessaie dans une minute.")
         if r.status_code in (400,401,403,404):
-            raise AIRefusal("config",f"Gemini a refusé la demande (HTTP {r.status_code}). Vérifie la clé et le modèle sur le serveur.")
-        raise AIRefusal("http_error",f"Gemini est indisponible (HTTP {r.status_code}). Réessaie dans un instant.")
+            raise misconfigured(f"Gemini a refusé la demande (HTTP {r.status_code}). Vérifie la clé et le modèle.")
+        log.warning("Gemini a répondu HTTP %d.",r.status_code)
+        raise AIRefusal("http_error","Gemini est indisponible pour le moment. Réessaie dans un instant.")
     text,sent,received,cut=gemini_read(r.json())
     try:
         text=json.dumps(restore(json.loads(text),payload["format"],payload["format"]),ensure_ascii=False)

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from ..agents.context_model import Local
 from ..agents.provider import AIRefusal, hosted
 from .dashboard import month_key
+from .names import heading
 from .writer import compose
 
 
@@ -54,7 +55,8 @@ def compare(points, op, start, end):
     return dict(total=total,items=items[:20],size=len(items),complete=complete,fastest=fastest)
 
 
-def explore(points, req, op, measure, group, other, date):
+def explore(points, req, op, measure, group, other, date, title=""):
+    """title is the readable name of the group. The names returned with the figures stay those of the workbook."""
     values=[x for _,_,x,*_ in points if valid(x)]
     n=len(points)
     stats=None
@@ -89,7 +91,8 @@ def explore(points, req, op, measure, group, other, date):
     start=req.start or (months[-2] if len(months)>1 else "")
     end=req.end or (months[-1] if months else "")
     comp=compare(points,op,start,end) if start in months and end in months and start<end else None
-    label={"count":"Nombre de fiches","mean":"Moyenne · "+measure,"sum":"Somme · "+measure}[op]
+    shown=heading(measure)
+    label={"count":"Nombre de fiches","mean":"Moyenne · "+shown,"sum":"Somme · "+shown}[op]
     overall=aggregate([p[2] for p in points],op)
     facts=[f"{label} · {fmt(overall)} sur {n} fiches."]
     questions=[]
@@ -106,16 +109,16 @@ def explore(points, req, op, measure, group, other, date):
         questions.append("Les deux périodes couvrent-elles les mêmes entités et la même durée ?")
     if group and groups:
         first=groups[0]
-        facts.append(f"{group} · {first['name']} regroupe {first['n']} fiches sur {n} ({fmt(100*first['n']/n)} %).")
+        facts.append(f"{title or heading(group)} · {first['name']} regroupe {first['n']} fiches sur {n} ({fmt(100*first['n']/n)} %).")
         questions.append("Le groupe le plus représenté influence-t-il la lecture du résultat global ?")
     if measure and n>len(values):
-        facts.append(f"{measure} · {n-len(values)} valeurs manquantes ou non numériques exclues des calculs numériques.")
+        facts.append(f"{shown} · {n-len(values)} valeurs manquantes ou non numériques exclues des calculs numériques.")
         questions.append("Les valeurs absentes sont-elles concentrées dans un seul groupe ?")
     if flags:
-        facts.append(f"{len(flags)} valeurs atypiques de {measure} selon la règle interquartile.")
+        facts.append(f"{len(flags)} valeurs atypiques de {shown} selon la règle interquartile.")
         questions.append("Les valeurs atypiques correspondent-elles à des événements réels ou à une erreur de saisie ?")
     if coeff is not None:
-        facts.append(f"Entre {measure} et {other}, le coefficient de Pearson vaut {fmt(coeff)} sur {len(pairs)} paires.")
+        facts.append(f"Entre {shown} et {heading(other)}, le coefficient de Pearson vaut {fmt(coeff)} sur {len(pairs)} paires.")
         questions.append("Une autre variable pourrait-elle expliquer cette association ?")
     if not questions:
         questions.append("Une ligne représente-t-elle une entité unique ou une observation répétée ?")

@@ -159,7 +159,7 @@ class Provider(TestCase):
         self.assertEqual(owners.calls_today("compte"),5)
 
     def test_refused_call_is_not_counted(self):
-        for code,text,word in [(401,"{}","clé"),(429,'"retryDelay": "40s"',"trop de demandes"),(500,"{}","indisponible")]:
+        for code,text,word in [(401,"{}","indisponible"),(429,'"retryDelay": "40s"',"trop de demandes"),(500,"{}","indisponible")]:
             with self.subTest(code=code),patch("requests.post",return_value=refused(code,text+KEY)),patch.object(provider,"sleep"):
                 a=self.ask().json()
                 self.assertIn(word,a["overview"][0])
@@ -179,7 +179,12 @@ class Provider(TestCase):
         for values,word in [({"GEMINI_API_KEY":""},"GEMINI_API_KEY"),({"SHEETFORGE_AI":"gemni"},"SHEETFORGE_AI"),
                             ({"GEMINI_MODEL":"../autre"},"GEMINI_MODEL")]:
             with self.subTest(values=values),patch.dict(os.environ,values),patch("requests.post") as post:
-                self.assertIn(word,self.ask().json()["overview"][0])
+                # The detail is for the server log, not for the user.
+                with self.assertLogs("uvicorn.error","WARNING") as log:
+                    answer=self.ask()
+                self.assertIn(word," ".join(log.output))
+                self.assertIn("indisponible pour le moment",answer.json()["overview"][0])
+                self.assertNotIn(word,answer.text)
                 post.assert_not_called()
 
     def test_no_account_no_call(self):
