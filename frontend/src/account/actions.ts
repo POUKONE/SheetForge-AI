@@ -1,3 +1,4 @@
+import { call } from "../generated/model";
 import { supabase } from "./supabase";
 
 const MESSAGES: Record<string, string> = {
@@ -46,6 +47,22 @@ export async function sendReset(email: string) {
 export async function changePassword(password: string) {
   const { error } = await client().auth.updateUser({ password });
   check(error);
+}
+
+/** Delete the data, then the account. Nothing is deleted when the last step is known to be impossible. */
+export async function deleteAccount(email: string, password: string) {
+  await login(email, password);
+  const ready = await client().rpc("delete_my_account", { confirmed: false });
+  if (ready.error) {
+    throw new Error(ready.error.code === "PGRST202"
+      ? "La fermeture de compte n’est pas encore activée sur ce site. Rien n’a été supprimé."
+      : "Service des comptes injoignable. Rien n’a été supprimé. Réessaie dans un instant.");
+  }
+  await call("", "/api/account?confirmed=true", "DELETE");
+  const { error } = await client().rpc("delete_my_account", { confirmed: true });
+  if (error) throw new Error("Tes applications sont supprimées, mais ton compte n’est pas encore fermé. Réessaie dans un instant.");
+  // The account is gone: only this browser's session is left to clear.
+  await client().auth.signOut({ scope: "local" });
 }
 
 export async function logout() {

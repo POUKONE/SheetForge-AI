@@ -1,8 +1,10 @@
 import os
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from backend.app.api.auth import remember_account
+from backend.app.api.auth import paced, remember_account
+from backend.app.services.limits import LimitReached
 from backend.app.api.upload import router as upload_router
 
 from backend.app.api.chat import router as chat_router
@@ -39,6 +41,12 @@ app.add_middleware(
 
 
 
+@app.exception_handler(LimitReached)
+def limit_reached(_, error):
+    headers = {"Retry-After": str(error.wait)} if error.wait else None
+    return JSONResponse({"detail": str(error)}, 429 if error.wait else 409, headers)
+
+
 @app.get("/", tags=["General"])
 def root():
     return {
@@ -56,10 +64,12 @@ def health_check():
     }
 
 # L'analyse et l'assistant exigent un compte.
-signed_in = [Depends(remember_account)]
+signed_in = [Depends(remember_account), Depends(paced)]
 app.include_router(upload_router, dependencies=signed_in)
 app.include_router(chat_router, dependencies=signed_in)
 app.include_router(simulation_router, dependencies=signed_in)
 
 from backend.app.api.apps import router as apps_router
 app.include_router(apps_router)
+from backend.app.api.account import router as account_router
+app.include_router(account_router)

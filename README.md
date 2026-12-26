@@ -39,6 +39,12 @@ One-time setup:
 4. Copy `.env.example` to `.env` and `frontend/.env.example` to `frontend/.env.local`, then fill in the project URL and the publishable key. Never put a secret key in the frontend.
 5. Before launch, configure a custom SMTP server. Supabase's built-in sender is for trials and limited to 2 e-mails per hour.
 
+6. Run [docs/supabase_delete_account.sql](docs/supabase_delete_account.sql) once in the Supabase SQL Editor. It lets signed-in users close their own account, without a secret key on the server. Until then, **Supprimer mon compte** says that it is not available and deletes nothing.
+
+**Mes applications > Supprimer mon compte** asks for the password, then deletes the user's apps and records, their usage counters, the workbooks kept in memory, and the Supabase account. The AI calls of the day stay counted without the user's identifier. Your own backups are not changed: remove the data from them too, and set how long you keep them. Data already sent to Google follows Google's own retention.
+
+Each account can keep `SHEETFORGE_APPS_LIMIT` apps (20 by default), analyze `SHEETFORGE_IMPORTS_DAILY_LIMIT` workbooks per UTC day (100), and send `SHEETFORGE_REQUESTS_PER_MINUTE` requests that read a workbook (60). Each edit in the preparation screen and each refresh of an app's chat counts as one analysis. These limits do not stop someone who creates many accounts: also limit sign-ups in Supabase and requests per address at the host.
+
 App ownership is stored in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB` to move it). Back it up together with `~/.sheetforge/apps`. An app created before accounts existed offers **Rattacher à mon compte** when a signed-in user opens its link. In production, set `SHEETFORGE_ORIGINS` to the frontend address and `VITE_API_URL` to the backend address.
 
 ## Choosing the AI

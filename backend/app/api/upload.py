@@ -2,7 +2,7 @@ from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
 from fastapi import (
-    APIRouter, Form,
+    APIRouter, Depends, Form,
     UploadFile,
     File,
     HTTPException,
@@ -14,6 +14,8 @@ from backend.app.schemas.workbook import (
     WorkbookAnalysisResponse,
 )
 
+from backend.app.api.auth import current_user
+from backend.app.services.limits import count_import
 from backend.app.services.excel_reader import (
     MAX_FILE_SIZE,
 )
@@ -36,6 +38,7 @@ router = APIRouter(
 def analyze_excel(
     file: UploadFile = File(...),
     header_row: int | None = Form(None, ge=0, description="Blank: first nonempty row. 0: no headers. Otherwise Excel row number, all sheets."),
+    user=Depends(current_user),
 ):
     """
     Upload and analyze an Excel workbook.
@@ -66,6 +69,7 @@ def analyze_excel(
             detail="Le fichier est vide.",
         )
 
+    count_import(user["id"])
     try:
         return analyze_workbook(
             filename=filename,

@@ -15,7 +15,7 @@ export class ApiError extends Error{
   constructor(message:string,status:number){super(message);this.status=status}
 }
 export async function call<T>(key:string,path:string,method="GET",payload?:unknown):Promise<T>{
-  const r=await fetch(base+"/api/apps/"+path,{method,headers:{...await authHeader(),"X-App-Key":key,"Content-Type":"application/json"},
+  const r=await fetch(base+(path.startsWith("/")?path:"/api/apps/"+path),{method,headers:{...await authHeader(),"X-App-Key":key,"Content-Type":"application/json"},
     body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
   if(!r.ok){
     watchSession(r.status);

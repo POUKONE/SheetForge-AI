@@ -184,6 +184,11 @@ _lock=threading.Lock()
 _cache={}
 
 
+def forget():
+    with _lock:
+        _cache.clear()
+
+
 def catalog(filename,raw,header_row=None,sheets=None):
     if not filename.lower().endswith('.xlsx'):
         raise ValueError('Fichier .xlsx attendu.')

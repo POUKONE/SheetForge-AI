@@ -3,11 +3,12 @@ from functools import lru_cache
 import logging
 import os
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 
 from backend.app.agents.provider import account
+from backend.app.services.limits import count_request
 
 log=logging.getLogger("uvicorn.error")
 bearer=HTTPBearer(auto_error=False,description="Jeton d’accès Supabase")
@@ -50,3 +51,9 @@ def current_user(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
 async def remember_account(user=Depends(current_user)):
     """Tell the AI layer whose quota is used. Async, so the value reaches the route."""
     account.set(str(user["id"]))
+
+
+def paced(request:Request,user=Depends(current_user)):
+    """Limit the requests that read a workbook, so that one account cannot slow the others."""
+    if request.method=="POST":
+        count_request(user["id"])

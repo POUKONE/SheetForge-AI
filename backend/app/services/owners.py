@@ -20,6 +20,7 @@ def store():
     with closing(sqlite3.connect(path,timeout=10)) as db,db:
         db.execute("CREATE TABLE IF NOT EXISTS apps(key TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,created REAL NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS ai_calls(user_id TEXT,day TEXT,calls INTEGER NOT NULL,PRIMARY KEY(user_id,day))")
+        db.execute("CREATE TABLE IF NOT EXISTS uses(user_id TEXT,kind TEXT,slot TEXT,calls INTEGER NOT NULL,PRIMARY KEY(user_id,kind))")
         yield db
 
 
@@ -29,10 +30,11 @@ def app_owner(key):
     return found[0] if found else None
 
 
-def attach_app(key,user_id,title):
-    """The first owner wins. Return False when someone already owns the app."""
+def attach_app(key,user_id,title,limit=None):
+    """The first owner wins. Return False when someone already owns the app, or when the account has reached the limit."""
     with store() as db:
-        return db.execute("INSERT OR IGNORE INTO apps VALUES (?,?,?,?)",(key,user_id,title,time.time())).rowcount==1
+        return db.execute("INSERT OR IGNORE INTO apps SELECT ?,?,?,? WHERE ? IS NULL OR (SELECT COUNT(*) FROM apps WHERE user_id=?)<?",
+                          (key,user_id,title,time.time(),limit,user_id,limit)).rowcount==1
 
 
 def detach_app(key):
@@ -44,6 +46,37 @@ def user_apps(user_id):
     with store() as db:
         return [dict(key=k,title=t,created=c) for k,t,c in
                 db.execute("SELECT key,title,created FROM apps WHERE user_id=? ORDER BY created DESC",(user_id,))]
+
+
+def forget_user(user_id):
+    """Remove every trace of an account. Its AI calls of the day stay counted without its
+    identifier, so that deleting an account does not raise the limit shared by all."""
+    user_id=str(user_id)
+    with store() as db:
+        db.execute("DELETE FROM apps WHERE user_id=?",(user_id,))
+        db.execute("DELETE FROM uses WHERE user_id=?",(user_id,))
+        db.execute("INSERT INTO ai_calls SELECT '',day,calls FROM ai_calls WHERE user_id=? "
+                   "ON CONFLICT(user_id,day) DO UPDATE SET calls=calls+excluded.calls",(user_id,))
+        db.execute("DELETE FROM ai_calls WHERE user_id=?",(user_id,))
+
+
+# --- Requests per account, in the current day or minute ---
+
+def take_use(user_id,kind,slot,limit):
+    """Count one use, unless the account has reached the limit for this slot."""
+    if limit<1:
+        return False
+    with store() as db:
+        # One statement, so simultaneous requests cannot go over the limit.
+        return db.execute("INSERT INTO uses VALUES (?,?,?,1) ON CONFLICT(user_id,kind) DO UPDATE SET "
+                          "calls=CASE WHEN slot=excluded.slot THEN calls+1 ELSE 1 END,slot=excluded.slot "
+                          "WHERE slot<>excluded.slot OR calls<?",(str(user_id),kind,slot,limit)).rowcount==1
+
+
+def uses(user_id,kind,slot):
+    with store() as db:
+        found=db.execute("SELECT calls FROM uses WHERE user_id=? AND kind=? AND slot=?",(str(user_id),kind,slot)).fetchone()
+    return found[0] if found else 0
 
 
 # --- Calls to a hosted model, per account and per UTC day ---

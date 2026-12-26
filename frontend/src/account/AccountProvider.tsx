@@ -4,25 +4,30 @@ import { call } from "../generated/model";
 import { SIGNED_OUT } from "../services/api";
 import { logout } from "./actions";
 import { AccountContext } from "./context";
+import DeleteAccount from "./DeleteAccount";
 import LoginForm from "./LoginForm";
 import NewPassword from "./NewPassword";
 import { supabase } from "./supabase";
 import "./account.css";
 
+type Usage = Record<"apps" | "imports", { used: number; limit: number }>;
 type OwnedApp = { key: string; title: string; created: number };
 
 function OwnedApps({ close }: { close: () => void }) {
   const [apps, setApps] = useState<OwnedApp[]>();
+  const [usage, setUsage] = useState<Usage>();
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
+    // Optional: the list stays useful without it.
+    call<Usage>("", "/api/account").then(r => { if (live) setUsage(r); }).catch(() => {});
     call<OwnedApp[]>("", "mine").then(r => { if (live) setApps(r); }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
   }, []);
   if (error) return <p role="alert">{error}</p>;
   if (!apps) return <p role="status">Chargement…</p>;
-  if (!apps.length) return <p>Aucune application pour l’instant. Importe un classeur pour créer la première.</p>;
-  return (
+  return (<>
+    {!apps.length && <p>Aucune application pour l’instant. Importe un classeur pour créer la première.</p>}
     <ul>
       {apps.map(app => (
         <li key={app.key}>
@@ -31,13 +36,16 @@ function OwnedApps({ close }: { close: () => void }) {
         </li>
       ))}
     </ul>
-  );
+    {usage && <p className="account-usage">{usage.apps.used} application(s) sur {usage.apps.limit} · {usage.imports.used} analyse(s) de classeur sur {usage.imports.limit} aujourd’hui</p>}
+  </>);
 }
 
 export default function AccountProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<string | null | undefined>(supabase ? undefined : null);
   const [open, setOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const next = useRef<() => void>(undefined);
@@ -45,6 +53,8 @@ export default function AccountProvider({ children }: { children: ReactNode }) {
   const openAccount = useCallback((then?: () => void) => {
     next.current = then;
     setError("");
+    setDeleting(false);
+    setDeleted(false);
     setOpen(true);
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
@@ -90,7 +100,7 @@ export default function AccountProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const title = recovering ? "Nouveau mot de passe" : user ? "Mes applications" : "Mon compte";
+  const title = recovering ? "Nouveau mot de passe" : deleted ? "Compte supprimé" : !user ? "Mon compte" : deleting ? "Supprimer mon compte" : "Mes applications";
   // "close" arrive en différé : la fenêtre peut déjà être rouverte, d'où la lecture de son état réel.
   return (
     <AccountContext.Provider value={account}>
@@ -105,7 +115,15 @@ export default function AccountProvider({ children }: { children: ReactNode }) {
           <h2 id="account-title">{title}</h2>
           <button aria-label="Fermer" onClick={() => dialog.current?.close()}><X size={22} /></button>
         </div>
-        {open && (recovering ? <NewPassword done={() => setRecovering(false)} /> : user ? (
+        {open && (recovering ? <NewPassword done={() => setRecovering(false)} /> : deleted ? (
+          <p role="status">Ton compte, tes applications et leurs fiches ont été supprimés.</p>
+        ) : user && deleting ? (
+          <DeleteAccount email={user} cancel={() => setDeleting(false)} done={() => {
+            setUser(null);
+            setDeleted(true);
+            if (window.location.hash.startsWith("#/app/")) window.location.hash = "#/";
+          }} />
+        ) : user ? (
           <>
             <OwnedApps key={user} close={() => dialog.current?.close()} />
             {error && <p role="alert">{error}</p>}
@@ -113,6 +131,7 @@ export default function AccountProvider({ children }: { children: ReactNode }) {
               <span>{user}</span>
               <button className="account-link" onClick={leave}>Se déconnecter</button>
             </div>
+            <button className="account-link account-remove" onClick={() => setDeleting(true)}>Supprimer mon compte</button>
           </>
         ) : <LoginForm />)}
       </dialog>

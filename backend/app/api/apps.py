@@ -19,9 +19,9 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from .auth import current_user, remember_account
+from .auth import current_user, paced, remember_account
 from .simulation import _read_rule, SUPPORTED_OPERATORS
-from ..services import business, owners
+from ..services import business, limits, owners
 from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
@@ -228,9 +228,10 @@ def packed(row):
     return json.dumps(row,ensure_ascii=False,allow_nan=False),norm(" ".join(str(x) for x in row if x is not None))
 
 
-@router.post("/generate",dependencies=[Depends(remember_account)])
+@router.post("/generate",dependencies=[Depends(remember_account),Depends(paced)])
 def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),blueprint:str|None=Form(None,max_length=100000),
              user=Depends(current_user)):
+    limits.room_for_app(user["id"])
     raw=file.file.read(MAX_FILE_SIZE+1)
     if len(raw)>MAX_FILE_SIZE:
         fail("Maximum 5 Mo.",413)
@@ -268,7 +269,8 @@ def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),bluep
                         data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
                         yield i,line,*packed(compute(m["fields"],data))
                 db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
-        owners.attach_app(key,user["id"],spec["title"])
+        if not owners.attach_app(key,user["id"],spec["title"],limits.apps_limit()):
+            raise limits.too_many_apps()
         return {"key":key}
     except Exception:
         path.unlink(missing_ok=True)
@@ -498,15 +500,29 @@ def export(x_app_key:str=Depends(owned_key)):
                         headers={"Cache-Control":"no-store","X-App-Version":str(version)})
 
 
+def erase(key):
+    """Delete an app. Can be repeated after an interruption."""
+    path=db_path(key)
+    if path.is_file():
+        try:
+            # Empty first: the content is gone even if the file is still in use.
+            with closing(sqlite3.connect(path)) as db,db:
+                db.execute("DELETE FROM records")
+                db.execute("DELETE FROM app")
+        except sqlite3.DatabaseError:
+            pass
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise HTTPException(503,"Une application est en cours d’utilisation. Réessaie dans un instant.") from exc
+    owners.detach_app(key)
+
+
 @router.delete("/current")
 def remove(confirmed:bool=False,x_app_key:str=Depends(owned_key)):
     if not confirmed:
         fail("Confirmation requise.",409)
-    with session(x_app_key,True) as (db,_,version):
-        db.execute("DELETE FROM records")
-        db.execute("DELETE FROM app")
-    db_path(x_app_key).unlink(missing_ok=True)
-    owners.detach_app(x_app_key)
+    erase(x_app_key)
     return {"deleted":True}
 
 
