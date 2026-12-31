@@ -29,7 +29,7 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 Open http://127.0.0.1:5173 and check http://127.0.0.1:8000/health if the UI cannot connect. The generator prints the workbook path in your home directory. It will not overwrite an existing demo. If Ollama is already listening on port 11434, use that instance. Set the model in the server terminal before startup, otherwise the code defaults to qwen2.5:3b. No paid fallback is required.
 
 ## Accounts
-[Supabase Auth](https://supabase.com/docs/guides/auth) handles sign-up, passwords, confirmation and reset e-mails. Analyzing a workbook, using the assistant, and creating or opening an app all require an account. The backend checks each Supabase token with the project's public key and keeps only the owner of each app. Workbooks and app data are not sent to Supabase.
+[Supabase Auth](https://supabase.com/docs/guides/auth) handles sign-up, passwords, confirmation and reset e-mails. Analyzing a workbook, using the assistant, and creating or opening an app all require an account. The backend checks each Supabase token with the project's public key and keeps only the owner of each app. By default, workbooks and app data are not sent to Supabase (see **Where the apps are stored**).
 
 One-time setup:
 
@@ -45,7 +45,40 @@ One-time setup:
 
 Each account can keep `SHEETFORGE_APPS_LIMIT` apps (20 by default), analyze `SHEETFORGE_IMPORTS_DAILY_LIMIT` workbooks per UTC day (100), and send `SHEETFORGE_REQUESTS_PER_MINUTE` requests that read a workbook (60). Each edit in the preparation screen and each refresh of an app's chat counts as one analysis. These limits do not stop someone who creates many accounts: also limit sign-ups in Supabase and requests per address at the host.
 
-App ownership is stored in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB` to move it). Back it up together with `~/.sheetforge/apps`. An app created before accounts existed offers **Rattacher à mon compte** when a signed-in user opens its link. In production, set `SHEETFORGE_ORIGINS` to the frontend address and `VITE_API_URL` to the backend address.
+With local storage, app ownership is in `~/.sheetforge/owners.sqlite3` (`SHEETFORGE_OWNERS_DB` to move it). Back it up together with `~/.sheetforge/apps`. An app created before accounts existed offers **Rattacher à mon compte** when a signed-in user opens its link. In production, set `SHEETFORGE_ORIGINS` to the frontend address and `VITE_API_URL` to the backend address.
+
+## Where the apps are stored
+`SHEETFORGE_STORAGE` in `.env` selects the place for the whole server. Restart the backend after a change.
+
+- `local` (default): SQLite files in `~/.sheetforge`. Back them up yourself.
+- `supabase`: apps, owners and usage counters go to the PostgreSQL database of your Supabase project, and nothing is written on the server's disk. Use it with a host that erases its disk.
+
+To use Supabase:
+
+1. Run [docs/supabase_storage.sql](docs/supabase_storage.sql) in the Supabase SQL Editor. It can be run again without losing data.
+2. Under **Settings > API Keys**, create a secret key (`sb_secret_...`). It can read and change every app: put it only in the backend's `.env` or in the host's secret settings, never in the frontend, a chat or Git.
+3. Set `SHEETFORGE_STORAGE=supabase` and `SUPABASE_SECRET_KEY`, then restart.
+
+Each app is one compressed snapshot. The 9,220-row test workbook takes about 0.4 MB. Every change sends the whole snapshot, and is refused if the app was changed elsewhere in the meantime. Existing local apps are not transferred: they stay on the disk and come back with `SHEETFORGE_STORAGE=local`. The free Supabase plan has no backups (see below) and pauses a project after a week without activity.
+
+### Back up and restore
+The free plan keeps no backup, so make your own. These commands read `SUPABASE_URL` and `SUPABASE_SECRET_KEY` from `.env`. If you installed `docs/supabase_storage.sql` before this script existed, run it again.
+
+~~~powershell
+.\.venv\Scripts\python.exe sauvegarde.py
+.\.venv\Scripts\python.exe sauvegarde.py --verifier FICHIER.zip
+.\.venv\Scripts\python.exe sauvegarde.py --restaurer FICHIER.zip
+.\.venv\Scripts\python.exe sauvegarde.py --restaurer FICHIER.zip --confirmer
+~~~
+
+The first one writes a checked ZIP file in `~/.sheetforge/sauvegardes` (`--dossier` to change it), with one SQLite file per app. The third shows what would come back and writes nothing. Restoring adds missing apps and never changes an existing one. `--application CODE` restores a single app.
+
+- Apps whose account was deleted do not come back. Apps that their owner deleted while keeping the account do: check the list first.
+- Accounts and passwords are not in the backup. In a new Supabase project, users sign up again with the same e-mail, then you run the restore again: a confirmed address finds its apps.
+- The usage counters of the day are not saved.
+- The file contains the users' data and e-mails, without encryption. Keep a copy off this computer, in a safe place, and delete old backups: a deleted account stays in them.
+
+The tests use a Python stand-in for Supabase. To run them against the real SQL file, follow the header of [storage_server.mjs](backend/tests/storage_server.mjs), then set `SHEETFORGE_TEST_STORAGE=http://127.0.0.1:8030` and run `backend/tests/test_cloud.py` and `backend/tests/test_backup.py`.
 
 ## Choosing the AI
 `SHEETFORGE_AI` in `.env` selects the model for the whole server. Restart the backend after a change.

@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api.auth import paced, remember_account
+from backend.app.services.cloud import StorageUnavailable, TooLarge
 from backend.app.services.limits import LimitReached
 from backend.app.api.upload import router as upload_router
 
@@ -45,6 +46,16 @@ app.add_middleware(
 def limit_reached(_, error):
     headers = {"Retry-After": str(error.wait)} if error.wait else None
     return JSONResponse({"detail": str(error)}, 429 if error.wait else 409, headers)
+
+
+@app.exception_handler(StorageUnavailable)
+def storage_unavailable(_, error):
+    return JSONResponse({"detail": str(error)}, 503, {"Retry-After": "10"})
+
+
+@app.exception_handler(TooLarge)
+def too_large(_, error):
+    return JSONResponse({"detail": str(error)}, 413)
 
 
 @app.get("/", tags=["General"])

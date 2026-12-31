@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   AppWindow,
-  CirclePlay,
+  FileSpreadsheet,
+  MessageCircle,
+  PackageSearch,
+  Store,
   X,
   ArrowRight,
   LoaderCircle,
@@ -12,13 +15,27 @@ import {
 
 import FileUpload from "../components/ui/FileUpload";
 import AppPreview from "../generated/AppPreview";
+import { DEMO_FILE } from "../generated/demo";
 import { call, TABS, type OwnedApp } from "../generated/model";
 
 
 const STEPS = [
-  ["Importe ton classeur", "Feuilles, colonnes, formules et liens sont repérés pour toi."],
+  ["Importe ton classeur", "Ventes, stocks, magasins, produits : les liens entre tes feuilles sont repérés pour toi."],
   ["Choisis ce que tu gardes", "Modules, champs, indicateurs et onglets, avec un aperçu à chaque étape."],
-  ["Travaille dedans", "Tableau de bord, fiches à modifier, analyses et assistant, sur ordinateur comme sur téléphone."],
+  ["Suis tes magasins", "Tableau de bord, fiches à modifier, analyses et assistant, sur ordinateur comme sur téléphone."],
+];
+
+const NEEDS = [
+  { Icon: Store, title: "Comparer les magasins", text: "Tes ventes par magasin, par mois et par catégorie, sans refaire de tableau croisé." },
+  { Icon: PackageSearch, title: "Repérer les stocks à commander", text: "Tes seuils Excel simples continuent de se calculer quand tu modifies une quantité." },
+  { Icon: MessageCircle, title: "Poser une question", text: "« Montant des ventes par ville » : la réponse est calculée à partir de tes données." },
+];
+
+// Answered by direct calculation. Checked in backend/tests/test_demo_shops.py.
+const QUESTIONS = [
+  "Montant des ventes par ville",
+  "Somme de Montant pour Bordeaux en novembre 2026",
+  "Combien de stocks à commander à Bordeaux ?",
 ];
 
 type ImportPageProps = {
@@ -38,12 +55,10 @@ function ImportPage({
 }: ImportPageProps) {
   const ai = useAI();
   const demo = useRef<HTMLDialogElement>(null);
-  const player = useRef<HTMLVideoElement>(null);
   const [demoError, setDemoError] = useState("");
   const [fetching, setFetching] = useState(false);
   const demoPath = import.meta.env.BASE_URL + "demo/";
-  const workbook = "SheetForge_Demo_V6.xlsx";
-  const video = demoPath + "SheetForge_Navigation_EN.mp4";
+  const workbook = DEMO_FILE;
 
   async function tryWorkbook() {
     setFetching(true);
@@ -82,9 +97,7 @@ function ImportPage({
             md:text-5xl
           "
         >
-          Transforme ton classeur
-          <br />
-          en application.
+          Suis tous tes magasins, sans refaire tes fichiers Excel.
         </h1>
 
         <p
@@ -93,8 +106,8 @@ function ImportPage({
             leading-relaxed text-muted
           "
         >
-          Importe ton fichier Excel, vérifie ses règles
-          et crée une application prête à l’emploi.
+          Importe ton classeur de ventes ou de stocks. SheetForge le transforme en application
+          pour comparer tes magasins et mettre tes fiches à jour.
         </p>
 
         {ai?.hosted && <p className="mb-4 text-sm text-muted">{privacyNotice(ai)}</p>}
@@ -171,57 +184,48 @@ function ImportPage({
           onClick={() => {
             setDemoError("");
             demo.current?.showModal();
-            const media = player.current;
-            if (media) {
-              media.src = video;
-              void media.play().catch(() => { /* Native controls remain available. */ });
-            }
           }}
           className="
             mt-5 flex cursor-pointer items-center gap-3 hover:text-primary disabled:opacity-60
             text-base font-medium text-heading
           "
         >
-          <CirclePlay
+          <FileSpreadsheet
             size={24}
             className="text-primary"
           />
 
           <span className="underline underline-offset-4">
-            Essayer le classeur de démonstration
+            Essayer avec cinq magasins fictifs
           </span>
         </button>
 
         <dialog
           ref={demo}
           aria-labelledby="demo-title"
-          className="m-auto max-h-[94dvh] w-[94vw] max-w-4xl overflow-auto rounded-3xl bg-white text-heading shadow-2xl backdrop:bg-black/70"
-          onClose={() => {
-            const media = player.current;
-            if (media) {
-              media.pause();
-              media.removeAttribute("src");
-              media.load();
-            }
-          }}
+          className="m-auto max-h-[94dvh] w-[94vw] max-w-2xl overflow-auto rounded-3xl bg-white text-heading shadow-2xl backdrop:bg-black/70"
         >
           <header className="flex items-center justify-between gap-3 px-5 py-4">
             <div>
-              <h2 id="demo-title" className="text-xl font-bold">Suivi de l’énergie</h2>
-              <p className="text-sm text-muted">Visite guidée de SheetForge · vidéo en anglais · 2 min 09 s</p>
+              <h2 id="demo-title" className="text-xl font-bold">Cinq boutiques de décoration</h2>
+              <p className="text-sm text-muted">Six mois de ventes · Données fictives</p>
             </div>
             <button type="button" aria-label="Fermer la démonstration" onClick={() => demo.current?.close()}
               className="cursor-pointer rounded-full border border-border p-2 hover:bg-gray-100">
               <X size={20} />
             </button>
           </header>
-          <video ref={player} controls playsInline preload="none" aria-label="Visite guidée de SheetForge, sous-titrée en anglais"
-            className="block max-h-[57dvh] w-full bg-black" style={{aspectRatio: "1360 / 1000"}} />
+          <div className="ui border-y border-border px-5 py-5">
+            <p>En novembre, les ventes progressent dans quatre magasins sur cinq. Lequel recule, et que manque-t-il en stock ?</p>
+            <h3 className="mt-5">À demander à l’assistant</h3>
+            <ul className="mt-2 grid gap-2">
+              {QUESTIONS.map(q => <li key={q} className="rounded-xl bg-primary-light px-4 py-2 text-primary-dark">{q}</li>)}
+            </ul>
+          </div>
           <footer className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div className="text-sm">
-              <p className="mb-1">2 sites · 4 relevés · Données fictives</p>
+              <p className="mb-1">4 feuilles · 5 magasins · 12 produits</p>
               <a className="text-primary underline" href={demoPath + workbook} download>Télécharger le classeur</a>
-              <a className="ml-4 text-primary underline" href={video} download>Télécharger la vidéo</a>
             </div>
             <button type="button" disabled={fetching || loading} onClick={tryWorkbook}
               className="flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
@@ -250,6 +254,20 @@ function ImportPage({
 
       {user && <MyApps key={user} />}
 
+      <section className="ui border-t border-border py-14">
+        <h2 className="!text-2xl">Fait pour les commerces à plusieurs magasins</h2>
+        <div className="mt-6 grid gap-4 md:grid-cols-3">
+          {NEEDS.map(({ Icon, title, text }) => (
+            <div key={title} className="ui-card">
+              <span className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-primary-light text-primary"><Icon size={22} /></span>
+              <h3>{title}</h3>
+              <p className="ui-soft">{text}</p>
+            </div>
+          ))}
+        </div>
+        <p className="ui-soft !mt-5">Un autre métier ? SheetForge lit aussi les autres classeurs Excel organisés en colonnes.</p>
+      </section>
+
       <section className="ui grid grid-cols-1 items-center gap-8 border-t border-border py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <div>
           <h2 className="!text-2xl">Une vraie application, pas une feuille de plus</h2>
@@ -263,9 +281,11 @@ function ImportPage({
           </ol>
         </div>
         <figure>
-          <AppPreview title="Suivi des ventes" tabs={TABS} modules={[
-            { title: "Commandes", count: "Commandes", metric: "Somme · Montant", editable: true },
-            { title: "Clients", count: "Clients", metric: "", editable: true },
+          <AppPreview title="Mes magasins" tabs={TABS} modules={[
+            { title: "Ventes", count: "Ventes", metric: "Somme · Montant", editable: true },
+            { title: "Stocks", count: "Stocks", metric: "", editable: true },
+            { title: "Magasins", count: "Magasins", metric: "", editable: true },
+            { title: "Produits", count: "Produits", metric: "", editable: true },
           ]} />
           <figcaption className="ui-soft mt-3 text-center">Exemple d’application, avec ses onglets et ses données.</figcaption>
         </figure>

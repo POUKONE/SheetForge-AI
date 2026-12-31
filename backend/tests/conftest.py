@@ -6,6 +6,8 @@ import pytest
 
 # Whatever .env says, tests never reach a hosted model.
 os.environ["SHEETFORGE_AI"]="qwen"
+# Nor the real storage: a non-empty value here wins over .env.
+os.environ.update(SHEETFORGE_STORAGE="local",SUPABASE_SECRET_KEY="absente")
 # Tests send many requests with one account. Those about limits set their own values.
 os.environ.update(SHEETFORGE_REQUESTS_PER_MINUTE="100000",SHEETFORGE_IMPORTS_DAILY_LIMIT="100000",SHEETFORGE_APPS_LIMIT="20")
 

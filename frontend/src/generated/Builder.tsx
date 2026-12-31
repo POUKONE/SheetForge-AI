@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {ArrowLeft,ArrowRight,ChartColumn,Check,ChevronDown,LayoutDashboard,LoaderCircle,LockKeyhole,Sparkles,Table2} from "lucide-react";
 import {upload} from "../services/api";
 import AppPreview from "./AppPreview";
+import {DEMO_ABOUT,DEMO_FILE,DEMO_MODULES,DEMO_TITLE} from "./demo";
 import {format,heading,TABS,type Module,type Proposal,type Tab} from "./model";
 import "./builder.css";
 
@@ -32,9 +33,11 @@ export default function Builder({file,headerRow}:{file:File;headerRow?:number}){
     setError("");setBusy(true);
     try{
       const p=await upload<Proposal>("/api/apps/generate",file,headerRow,{},120000);
-      setTitle(p.title);setAbout(p.about);
+      const demo=file.name===DEMO_FILE;
+      setTitle(demo?DEMO_TITLE:p.title);setAbout(demo?DEMO_ABOUT:p.about);
       setDraft(p.modules.map((m,i)=>({sheet:m.sheet,title:m.title||heading(m.sheet),grain:m.grain,fields:m.fields.map(f=>f.name),
-        enabled:m.useful??i===0,measure:m.measure,group:m.group,agg:m.agg??(m.measure?"mean":"count"),editable:false})));
+        enabled:m.useful??i===0,measure:m.measure,group:m.group,agg:m.agg??(m.measure?"mean":"count"),editable:false,
+        ...(demo&&DEMO_MODULES[m.sheet]?{title:m.sheet,enabled:true,...DEMO_MODULES[m.sheet]}:{})})));
       setProposal(p);
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   },[file,headerRow]);

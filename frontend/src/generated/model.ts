@@ -38,7 +38,9 @@ export function heading(field:string,names?:Names,fields:Field[]=[]){
   return short[0].toUpperCase()+short.slice(1);
 }
 export const format=(n:number|null)=>n===null?"—":new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2}).format(n);
-export const print=(v:Value)=>v===null?"—":typeof v==="boolean"?(v?"Oui":"Non"):String(v);
+/** Days are stored as « 2026-11-30 », followed by midnight in the oldest apps. */
+const day=(s:string)=>s.replace(/^(\d{4})-(\d{2})-(\d{2})(T00:00:00)?$/,"$3/$2/$1");
+export const print=(v:Value)=>v===null?"—":typeof v==="boolean"?(v?"Oui":"Non"):day(String(v));
 export const named=(names:Names|undefined,field:string,v:Value)=>names?.[field]?.[String(v)]??print(v);
 
 export type OwnedApp={key:string;title:string;created:number};

@@ -1,4 +1,4 @@
-"""Approved, workbook-derived local applications. Store only selected columns."""
+"""Approved, workbook-derived applications. Store only selected columns."""
 from contextlib import contextmanager, closing
 from datetime import date, datetime
 from hashlib import sha256
@@ -21,7 +21,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .auth import current_user, paced, remember_account
 from .simulation import _read_rule, SUPPORTED_OPERATORS
-from ..services import business, limits, owners
+from ..services import business, cloud, limits, owners
 from ..services.catalog import catalog
 from ..services.dashboard import month_key, summary
 from ..services.discovery import discover
@@ -67,7 +67,7 @@ def clean(v):
     if v is None or isinstance(v,str) and v.startswith("="):
         return None
     if isinstance(v,datetime):
-        return v.isoformat() if v.time() else v.date().isoformat()
+        return v.date().isoformat() if v.time()==datetime.min.time() else v.isoformat()
     if isinstance(v,date):
         return v.isoformat()
     if numeric(v) or type(v) is bool:
@@ -194,12 +194,33 @@ def db_path(key):
 
 
 @contextmanager
-def session(key,write=False):
+def opened(key,write):
     path=db_path(key)
-    if not path.is_file():
-        fail("Application introuvable sur cette machine.",404)
-    with closing(sqlite3.connect(path.as_uri()+"?mode=rw",uri=True)) as db,db:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+    if not cloud.enabled():
+        if not path.is_file():
+            fail("Application introuvable sur cette machine.",404)
+        with closing(sqlite3.connect(path.as_uri()+"?mode=rw",uri=True)) as db,db:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+        return
+    found=cloud.load(key)
+    if not found:
+        fail("Application introuvable.",404)
+    version,data=found
+    with closing(cloud.unpack(data)) as db:
+        with db:
+            db.execute("BEGIN")
+            yield db
+        if write:
+            new=db.execute("SELECT version FROM app").fetchone()[0]
+            # Nothing is kept unless Supabase still has the version that was read.
+            if not cloud.save(key,version,new,db):
+                fail("Données modifiées ailleurs. Recharge la page.",409)
+
+
+@contextmanager
+def session(key,write=False):
+    with opened(key,write) as db:
         db.create_function("fold",1,lambda s:norm(s or ""))
         result=db.execute("SELECT config,version FROM app").fetchone()
         if not result:
@@ -209,9 +230,12 @@ def session(key,write=False):
 
 def owned_key(x_app_key:str=Header(...),user=Depends(current_user)):
     """The link identifies an app. Only its owner's session opens it."""
-    if not db_path(x_app_key).is_file():
+    path=db_path(x_app_key)
+    if not cloud.enabled() and not path.is_file():
         fail("Application introuvable.",404)
     owner=owners.app_owner(x_app_key)
+    if owner is None and cloud.enabled():
+        fail("Application introuvable.",404)
     if owner is None:
         fail("Cette application n’est rattachée à aucun compte.",409)
     if owner!=user["id"]:
@@ -232,6 +256,24 @@ def compute(fields,row):
 
 def packed(row):
     return json.dumps(row,ensure_ascii=False,allow_nan=False),norm(" ".join(str(x) for x in row if x is not None))
+
+
+def fill(db,spec,frames):
+    db.executescript("""
+        CREATE TABLE app(config TEXT NOT NULL,version INTEGER NOT NULL);
+        CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT,module INTEGER,source INTEGER,data TEXT,search TEXT);
+        CREATE INDEX by_module ON records(module,id);
+    """)
+    db.execute("INSERT INTO app VALUES (?,1)",(json.dumps(spec,ensure_ascii=False),))
+    for i,m in enumerate(spec["modules"]):
+        f=frames[m["sheet"]]
+        columns=[c["name"] for c in m["fields"]]
+        values=f[columns].itertuples(index=False,name=None)
+        def rows():
+            for line,row in zip(f.attrs["excel_rows"],values):
+                data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
+                yield i,line,*packed(compute(m["fields"],data))
+        db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
 
 
 @router.post("/generate",dependencies=[Depends(remember_account),Depends(paced)])
@@ -255,26 +297,19 @@ def generate(file:UploadFile=File(...),header_row:int|None=Form(None,ge=0),bluep
     except (ValueError,ValidationError,BadZipFile,ParseError,InvalidFileException,KeyError,IndexError) as exc:
         raise HTTPException(422,"Classeur ou configuration invalide.") from exc
     key=secrets.token_hex(32)
+    if cloud.enabled():
+        with closing(sqlite3.connect(":memory:")) as db:
+            with db:
+                fill(db,spec,frames)
+            if not cloud.create(key,user["id"],spec["title"],limits.apps_limit(),db):
+                raise limits.too_many_apps()
+        return {"key":key}
     path=db_path(key)
     path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     path.touch(mode=0o600,exist_ok=False)
     try:
         with closing(sqlite3.connect(path)) as db,db:
-            db.executescript("""
-                CREATE TABLE app(config TEXT NOT NULL,version INTEGER NOT NULL);
-                CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT,module INTEGER,source INTEGER,data TEXT,search TEXT);
-                CREATE INDEX by_module ON records(module,id);
-            """)
-            db.execute("INSERT INTO app VALUES (?,1)",(json.dumps(spec,ensure_ascii=False),))
-            for i,m in enumerate(spec["modules"]):
-                f=frames[m["sheet"]]
-                columns=[c["name"] for c in m["fields"]]
-                values=f[columns].itertuples(index=False,name=None)
-                def rows():
-                    for line,row in zip(f.attrs["excel_rows"],values):
-                        data=[None if line in f.attrs["fallback_rows"].get(c,()) else clean(v) for c,v in zip(columns,row)]
-                        yield i,line,*packed(compute(m["fields"],data))
-                db.executemany("INSERT INTO records(module,source,data,search) VALUES(?,?,?,?)",rows())
+            fill(db,spec,frames)
         if not owners.attach_app(key,user["id"],spec["title"],limits.apps_limit()):
             raise limits.too_many_apps()
         return {"key":key}
@@ -566,7 +601,7 @@ def export(x_app_key:str=Depends(owned_key)):
 def erase(key):
     """Delete an app. Can be repeated after an interruption."""
     path=db_path(key)
-    if path.is_file():
+    if not cloud.enabled() and path.is_file():
         try:
             # Empty first: the content is gone even if the file is still in use.
             with closing(sqlite3.connect(path)) as db,db:
