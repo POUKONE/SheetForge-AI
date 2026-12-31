@@ -67,7 +67,7 @@ def clean(v):
     if v is None or isinstance(v,str) and v.startswith("="):
         return None
     if isinstance(v,datetime):
-        return v.isoformat() if v.time() else v.date().isoformat()
+        return v.date().isoformat() if v.time()==datetime.min.time() else v.isoformat()
     if isinstance(v,date):
         return v.isoformat()
     if numeric(v) or type(v) is bool:

@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 def display(v):
-    if isinstance(v, datetime) and not v.time():
+    if isinstance(v, datetime) and v.time() == datetime.min.time():
         return v.date().isoformat()
     return "" if v is None else str(v)
 
