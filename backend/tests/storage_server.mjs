@@ -12,6 +12,7 @@ const {PGlite}=await import(pathToFileURL(join(folder,"node_modules/@electric-sq
 const sql=readFileSync(new URL("../../docs/supabase_storage.sql",import.meta.url),"utf8")
 const db=new PGlite()
 await db.exec("create role anon; create role authenticated; create role service_role bypassrls;")
+await db.exec("create schema auth; create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz)")
 await db.exec(sql)
 await db.exec(sql)  // It must be possible to run it twice.
 const roles={sb_secret_test:"service_role",sb_publishable_test:"anon"}
@@ -21,7 +22,13 @@ createServer(async (req,res)=>{
   for await (const part of req) body+=part
   const send=(code,data)=>{res.writeHead(code,{"Content-Type":"application/json"});res.end(JSON.stringify(data))}
   if (req.url==="/reset") {
-    await db.exec("truncate sheetforge.apps,sheetforge.ai_calls,sheetforge.uses")
+    await db.exec("truncate sheetforge.apps,sheetforge.ai_calls,sheetforge.uses,auth.users")
+    return send(200,true)
+  }
+  if (req.url==="/accounts") {
+    await db.exec("truncate auth.users")
+    for (const [id,email,confirmed] of JSON.parse(body))
+      await db.query("insert into auth.users values ($1,$2,case when $3::boolean then now() end)",[id,email,confirmed])
     return send(200,true)
   }
   const name=req.url.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1]

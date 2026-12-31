@@ -27,8 +27,15 @@ class Answer:
 class Supabase:
     def __init__(self):
         self.apps,self.ai,self.used,self.requests={},{},{},[]
+        self.accounts=[]
         self.lock=Lock()
         self.server=os.environ.get("SHEETFORGE_TEST_STORAGE","")
+
+    def set_accounts(self,*accounts):
+        """What auth.users contains: (id, e-mail, confirmed)."""
+        self.accounts=accounts
+        if self.server:
+            requests.post(self.server+"/accounts",json=accounts,timeout=30).raise_for_status()
 
     def post(self,url,headers,json,timeout,allow_redirects):
         name=url.rsplit("/sheetforge_",1)[1]
@@ -70,6 +77,22 @@ class Supabase:
 
     def user_apps(self,p_user):
         return [dict(key=k,title=a["title"],created=a["created"]) for k,a in reversed(self.apps.items()) if a["user"]==p_user]
+
+    def list_apps(self):
+        emails={a[0]:a[1] for a in self.accounts}
+        return [dict(key=k,user_id=a["user"],email=emails.get(a["user"]),title=a["title"],created=a["created"])
+                for k,a in self.apps.items()]
+
+    def restore_app(self,p_key,p_user,p_email,p_title,p_created,p_version,p_data,p_confirmed):
+        if p_key in self.apps:
+            return "exists"
+        owner=next((i for i,_,_ in self.accounts if i==p_user),None) or next(
+            (i for i,e,ok in self.accounts if ok and p_email and e.lower()==p_email.lower()),None)
+        if not owner:
+            return "no_account"
+        if p_confirmed:
+            self.apps[p_key]=dict(user=owner,title=p_title,created=p_created,version=p_version,data=p_data)
+        return "added"
 
     def forget_user(self,p_user):
         self.apps={k:a for k,a in self.apps.items() if a["user"]!=p_user}

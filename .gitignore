@@ -22,6 +22,9 @@ build/
 .vscode/
 .idea/
 
+# Backups: they contain the users' data
+sheetforge-*.zip
+
 # Temporary files
 uploads/
 temp/

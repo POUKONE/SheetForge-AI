@@ -157,6 +157,47 @@ returns integer language sql security definer set search_path = '' as $$
   where day = p_day and (p_user is null or user_id = p_user);
 $$;
 
+-- For sauvegarde.py. The e-mail finds the account again if the Supabase project is ever recreated.
+create or replace function public.sheetforge_list_apps()
+returns json language sql security definer set search_path = '' as $$
+  select coalesce(json_agg(json_build_object('key', a.key, 'user_id', a.user_id, 'email', u.email, 'title', a.title,
+                                             'created', a.created) order by a.created), '[]'::json)
+  from sheetforge.apps a left join auth.users u on u.id::text = a.user_id;
+$$;
+
+-- Adds a missing app and never changes an existing one. Answers 'added', 'exists' or 'no_account'.
+-- An app whose account was deleted is not brought back. Without p_confirmed, nothing is written.
+create or replace function public.sheetforge_restore_app(
+  p_key text, p_user text, p_email text, p_title text, p_created double precision,
+  p_version integer, p_data text, p_confirmed boolean)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_owner text;
+begin
+  if exists (select 1 from sheetforge.apps where key = p_key) then
+    return 'exists';
+  end if;
+  select id::text into v_owner from auth.users where id::text = p_user;
+  if v_owner is null then
+    -- Only a confirmed address proves that it is the same person.
+    select id::text into v_owner from auth.users
+      where lower(email) = lower(p_email) and email_confirmed_at is not null limit 1;
+  end if;
+  if v_owner is null then
+    return 'no_account';
+  end if;
+  if p_confirmed then
+    insert into sheetforge.apps (key, user_id, title, created, version, data)
+      values (p_key, v_owner, p_title, p_created, p_version, decode(p_data, 'base64'))
+      on conflict do nothing;
+    if not found then
+      return 'exists';
+    end if;
+  end if;
+  return 'added';
+end;
+$$;
+
 -- PostgreSQL lets everyone run a new function: close them all, then open them to the server.
 do $$
 declare f regprocedure;

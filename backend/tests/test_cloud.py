@@ -183,7 +183,9 @@ class RealSQL(test_apps.TestCase):
                               ("attach_app",{"p_key":"x","p_user":"x","p_title":"x","p_limit":0,"p_version":1,"p_data":""}),
                               ("take_use",{"p_user":"x","p_kind":"x","p_slot":"x","p_limit":0}),
                               ("uses",{"p_user":"x","p_kind":"x","p_slot":"x"}),("give_back",{"p_user":"x","p_day":"x"}),
-                              ("take_call",{"p_user":"x","p_day":"x","p_limit":0,"p_total":0})):
+                              ("take_call",{"p_user":"x","p_day":"x","p_limit":0,"p_total":0}),
+                              ("list_apps",{}),
+                              ("restore_app",dict(p_key="x",p_user="x",p_email="x",p_title="x",p_created=0,p_version=1,p_data="",p_confirmed=False))):
                 with self.subTest(key=key,name=name):
                     r=requests.post(f"{server}/rest/v1/rpc/sheetforge_{name}",headers={"apikey":key},json=args,timeout=30)
                     self.assertEqual(r.status_code,code,r.text)

@@ -59,9 +59,26 @@ To use Supabase:
 2. Under **Settings > API Keys**, create a secret key (`sb_secret_...`). It can read and change every app: put it only in the backend's `.env` or in the host's secret settings, never in the frontend, a chat or Git.
 3. Set `SHEETFORGE_STORAGE=supabase` and `SUPABASE_SECRET_KEY`, then restart.
 
-Each app is one compressed snapshot. The 9,220-row test workbook takes about 0.4 MB. Every change sends the whole snapshot, and is refused if the app was changed elsewhere in the meantime. Existing local apps are not transferred: they stay on the disk and come back with `SHEETFORGE_STORAGE=local`. The free Supabase plan has no backups and pauses a project after a week without activity.
+Each app is one compressed snapshot. The 9,220-row test workbook takes about 0.4 MB. Every change sends the whole snapshot, and is refused if the app was changed elsewhere in the meantime. Existing local apps are not transferred: they stay on the disk and come back with `SHEETFORGE_STORAGE=local`. The free Supabase plan has no backups (see below) and pauses a project after a week without activity.
 
-The tests use a Python stand-in for Supabase. To run them against the real SQL file, follow the header of [storage_server.mjs](backend/tests/storage_server.mjs), then set `SHEETFORGE_TEST_STORAGE=http://127.0.0.1:8030` and run `backend/tests/test_cloud.py`.
+### Back up and restore
+The free plan keeps no backup, so make your own. These commands read `SUPABASE_URL` and `SUPABASE_SECRET_KEY` from `.env`. If you installed `docs/supabase_storage.sql` before this script existed, run it again.
+
+~~~powershell
+.\.venv\Scripts\python.exe sauvegarde.py
+.\.venv\Scripts\python.exe sauvegarde.py --verifier FICHIER.zip
+.\.venv\Scripts\python.exe sauvegarde.py --restaurer FICHIER.zip
+.\.venv\Scripts\python.exe sauvegarde.py --restaurer FICHIER.zip --confirmer
+~~~
+
+The first one writes a checked ZIP file in `~/.sheetforge/sauvegardes` (`--dossier` to change it), with one SQLite file per app. The third shows what would come back and writes nothing. Restoring adds missing apps and never changes an existing one. `--application CODE` restores a single app.
+
+- Apps whose account was deleted do not come back. Apps that their owner deleted while keeping the account do: check the list first.
+- Accounts and passwords are not in the backup. In a new Supabase project, users sign up again with the same e-mail, then you run the restore again: a confirmed address finds its apps.
+- The usage counters of the day are not saved.
+- The file contains the users' data and e-mails, without encryption. Keep a copy off this computer, in a safe place, and delete old backups: a deleted account stays in them.
+
+The tests use a Python stand-in for Supabase. To run them against the real SQL file, follow the header of [storage_server.mjs](backend/tests/storage_server.mjs), then set `SHEETFORGE_TEST_STORAGE=http://127.0.0.1:8030` and run `backend/tests/test_cloud.py` and `backend/tests/test_backup.py`.
 
 ## Choosing the AI
 `SHEETFORGE_AI` in `.env` selects the model for the whole server. Restart the backend after a change.
